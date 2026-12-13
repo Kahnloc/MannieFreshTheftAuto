@@ -2,19 +2,23 @@
 // locally up to first contact. Only the match awards damage and credit.
 import {DT,look,eye,height,sceneRay,carSurface} from './sim.mjs';
 import {fleet,clamp,isBike} from './city.mjs';
-export const frag={speed:25,short:11,gravity:18,life:150,radius:.095,inner:2.75,outer:5.5,damage:165};
+// Game-world tuning. The damage bands are published, the arcs and timing
+// are our own estimates. One tick is 1/60 of a second.
+export const frag={speed:28,short:5.6,pitchBias:.055,shortBias:-.125,gravity:18,life:150,radius:.095,inner:2.75,outer:5.5,damage:165};
+export const fragDamage=d=>Math.round(frag.damage*clamp((frag.outer-d)/(frag.outer-frag.inner),0,1));
 const R=frag.radius;
 function start(p,underhand){
   const speed=underhand?frag.short:frag.speed;
-  return {owner:p.id,o:[p.x,eye(p),p.z],v:look(p.a,p.p).map(x=>x*speed),life:frag.life}
+  const pitch=p.p+(underhand?frag.shortBias:frag.pitchBias)*Math.cos(p.p);
+  const v=look(p.a,pitch).map(x=>x*speed);
+  return {owner:p.id,o:[p.x,eye(p),p.z],v,life:frag.life}
 }
 
 // Swept sphere against an expanded box in the object's frame. Carry the
 // entering face normal back to world space, including for turned vehicles.
-function collide(f,w,cars,people){
+function sweep(f,w,cars,people,dt){
   const [x,y,z]=f.o;
-  f.v[1]-=frag.gravity*DT;
-  const [dx,dy,dz]=f.v.map(n=>n*DT);
+  const [dx,dy,dz]=f.v.map(n=>n*dt);
   let t=1,normal=null,surface='miss';
   function box(px,pz,rx,rz,bottom,top,kind,angle=0){
     const c=Math.cos(angle),s=Math.sin(angle),a=x-px,b=z-pz;
@@ -49,28 +53,44 @@ function collide(f,w,cars,people){
     if(p.down||p.car>=0||p.id===f.owner||Math.abs(p.x-x)>1.2||Math.abs(p.z-z)>1.2)continue;
     box(p.x,p.z,.32,.32,p.y,p.y+height(p),'player')
   }
-  f.o=[x+dx*t,y+dy*t,z+dz*t];f.life--;
-  if(normal){
+  f.o=[x+dx*t,y+dy*t,z+dz*t];
+  return {t,normal,surface}
+}
+// Spend the remainder of the tick after a bank. A low hop transitions
+// to rolling friction, without a new sound or a big speed loss each tick.
+function collide(f,w,cars,people){
+  f.life--;
+  if(f.asleep)return null;
+  f.v[1]-=frag.gravity*DT;
+  let left=DT,first=null;
+  for(let pass=0;pass<4&&left>1e-6;pass++){
+    const {t,normal,surface}=sweep(f,w,cars,people,left);
+    if(!normal)break;
+    left*=1-t;
     const dot=f.v.reduce((n,v,i)=>n+v*normal[i],0);
+    const floor=normal[1]>.8,roll=floor&&-dot<2.1;
+    const restitution=roll?0:surface==='player'?.24:surface==='vehicle'?.38:floor?.42:.56;
+    const tangent=roll?Math.max(0,1-6.8*DT/Math.max(.01,Math.hypot(f.v[0],f.v[2]))):
+      surface==='player'?.48:surface==='vehicle'?.68:floor?.59:.82;
+    if(!first&&!roll)first={surface,point:[...f.o]};
     for(let i=0;i<3;i++){
       f.o[i]+=.001*normal[i];
-      f.v[i]=(f.v[i]-normal[i]*dot)*.73-normal[i]*dot*.47
+      f.v[i]=(f.v[i]-normal[i]*dot)*tangent-normal[i]*dot*restitution
     }
-    if(normal[1]>.8&&Math.abs(f.v[1])<.38){
-      f.v[1]=0;
-      if(Math.hypot(f.v[0],f.v[2])<.12)f.v=[0,0,0]
-    }
+    if(roll&&!tangent&&f.o[1]<R+.002){f.asleep=true;break}
   }
-  return surface
+  return first
 }
 
 export function predictFrag(p,w,cars,people){
   const f=start(p,p.underhand),points=[f.o];
-  let surface;
+  let hit;
   do{
-    surface=collide(f,w,cars,people);points.push(f.o)
-  }while(f.life>0&&surface==='miss');
-  return {points,surface,impact:f.o,ticks:points.length-1}
+    hit=collide(f,w,cars,people);points.push(hit?.point??f.o)
+  }while(f.life>0&&!hit);
+  // The marker belongs exactly on the surface. Keep the end-of-tick
+  // position too for reconciliation with authoritative snapshots.
+  return {points,surface:hit?.surface??'miss',contact:points.at(-1),impact:f.o,ticks:points.length-1}
 }
 export function throwFrag(match,p,underhand){
   const f={id:++match.shotId,...start(p,underhand)};
@@ -83,11 +103,11 @@ function burst(m,f){
   const dose=(x,y,z)=>{
     const d=[x-o[0],y-o[1],z-o[2]],r=Math.hypot(...d);
     if(r>=frag.outer||(r>.1&&sceneRay(m.w,o,d.map(a=>a/r),r)<r-.05))return 0;
-    return Math.round(frag.damage*clamp((frag.outer-r)/(frag.outer-frag.inner),0,1))
+    return fragDamage(r)
   };
   for(const p of m.people.values()){
     if(p.down||(p.car>=0&&!isBike(m.cars[p.car].t)))continue;
-    const n=dose(p.x,p.car<0?p.y+height(p)*.48:1.4,p.z);
+    const n=dose(p.x,p.car<0?clamp(o[1],p.y,p.y+height(p)):1.4,p.z);
     if(n)m.damage(p,n,owner,-2)
   }
   for(const c of m.cars){
@@ -95,14 +115,16 @@ function burst(m,f){
     const n=dose(...carSurface(c,o).o);
     if(n)m.vehicleHit(c,n,owner,-2,o)
   }
+  m.shock(o,frag.outer)
 }
 export function advanceFrags(m){
   if(!m.frags.length)return;
+  const people=[...m.people.values()];
   m.frags=m.frags.filter(f=>{
-    const surface=collide(f,m.w,m.cars,m.people.values());
+    const hit=collide(f,m.w,m.cars,people);
     if(!f.life){burst(m,f);return false}
-    if(surface!=='miss'&&Math.hypot(...f.v)>1.8){
-      m.events.push({type:'bounce',projectile:f.id,o:f.o,surface})
+    if(hit&&Math.hypot(...f.v)>1.8){
+      m.events.push({type:'bounce',projectile:f.id,o:hit.point,surface:hit.surface})
     }
     return true
   })

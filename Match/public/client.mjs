@@ -187,9 +187,9 @@ function effect(e){
     play(880,.14,.18,960,false,master,.075);
     if(e.banked)play(1280,.12,.27,1460,false,master,.16)
   }
-  if(e.type==='impact'||e.type==='armor'||e.type==='hit'||e.type==='ko'){
+  if(e.type==='impact'||e.type==='scatter'||e.type==='armor'||e.type==='hit'||e.type==='ko'){
     engine.effect(e,self,game.third);
-    if(e.type==='impact'&&e.o&&e.speed>4){
+    if((e.type==='impact'||e.type==='scatter')&&e.o&&e.speed>4){
       const d=Math.hypot(p.x-e.o[0],p.z-e.o[2]),vol=Math.min(.86,e.speed/36)/(1+(d/13)**2);
       play(114,vol,.36,28);play(3150,vol*.7,.42,143,true);
       if(e.speed>16)play(6080,vol*.37,.32,1600,true,master,.06)
@@ -271,6 +271,7 @@ function scoreboard(){
 }
 function state(s){
   w.covers=s.covers;
+  if(s.knocked)w.knocked=new Map(s.knocked);
   for(const c of s.cars)game.vehicles[c.id]=c;
   game.people=s.people;game.missing=s.missing;game.shots=s.shots;game.frags=s.frags||[];
   let p=s.people.find(o=>o.id===self);
@@ -458,7 +459,7 @@ function hud(){
   const status=active?'ACTIVE':p.cool?timer(p.cool):kind===3&&p.springBank?'READY +1 STORED':'READY';
   $('reserve').textContent=car?(car.burn>0?'FIRE  '+timer(car.burn)+'   ·   E  EXIT NOW':('BODY '+Math.ceil(car.hp)+'   •   SPACE  DRIFT   •   E  EXIT')):'F  '+abilities[kind].toUpperCase()+'  '+status+'   ·   Q  '+(p.second>=0?gear[p.second][0]:'—');
   $('prompt').hidden=(!target&&!aimingFrag)||!!p.down||!!car;
-  if(aimingFrag)$('prompt').textContent='RELEASE G   /   THROW     ·     RMB   /   SHORT     ·     Q   /   CANCEL';
+  if(aimingFrag)$('prompt').textContent='RELEASE G   ·   RMB SHORT   ·   Q CANCEL';
   else if(target){
     let [op,id]=target,c=game.vehicles[id];
     $('prompt').textContent='E   /   '+(op==='exit'?'Exit vehicle':op==='drive'?(c.auto?'Take ':'Drive ')+fleet[c.t][0]:'Pick up '+gear[w.items[id][3]][0]+'  ·  '+delivery(w.items[id][3]))

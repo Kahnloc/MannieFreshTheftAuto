@@ -206,7 +206,7 @@ export function streetProps(scene,w,models,maps,renderer){
     if(card)sources.push(card);
     const rows=all.filter(r=>r[0]===key).map(([,x,y,z,a,s])=>{
       scratch.position.set(x,y,z);scratch.rotation.set(0,a,0);scratch.scale.setScalar(s);scratch.updateMatrix();
-      return {x,z,matrix:scratch.matrix.clone()}
+      return {x,y,z,a,s,id:w.streetKeys.get(key+'/'+x+'/'+z),matrix:scratch.matrix.clone()}
     });
     for(const src of sources){
     const mesh=new T.InstancedMesh(src.geometry,src.material,rows.length);
@@ -219,18 +219,42 @@ export function streetProps(scene,w,models,maps,renderer){
     scene.add(mesh);patches.push({mesh,rows,near:src===card?cutoff*cutoff:0,range:src===card?410*410:cutoff*cutoff})
     }
   }
-  let prevX=Infinity,prevZ=Infinity,prevQuality='';
-  return (p,quality)=>{
-    if(prevQuality===quality&&Math.hypot(p.x-prevX,p.z-prevZ)<4)return;
-    prevX=p.x;prevZ=p.z;prevQuality=quality;
-    const factor=quality==='fast'?.49:quality==='ultra'?1.7:1;
-    for(const {mesh,rows,near,range} of patches){
-      let i=0;
-      for(const r of rows){
-        const d=(r.x-p.x)**2+(r.z-p.z)**2;
-        if(d>=near*factor&&d<range*factor)mesh.setMatrixAt(i++,r.matrix)
+  let prevX=Infinity,prevZ=Infinity,prevQuality='',seen,clock=0;
+  const moving=[],axis=new T.Vector3();
+  return (p,quality,tick=0,dt=0)=>{
+    clock=Math.max(tick,Math.min(tick+4,clock+dt*60));
+    if(prevQuality!==quality||seen!==w.knocked||Math.hypot(p.x-prevX,p.z-prevZ)>=4){
+      prevX=p.x;prevZ=p.z;prevQuality=quality;seen=w.knocked;moving.length=0;
+      const factor=quality==='fast'?.49:quality==='ultra'?1.7:1;
+      for(const {mesh,rows,near,range} of patches){
+        let i=0;
+        for(const r of rows){
+          const d=(r.x-p.x)**2+(r.z-p.z)**2;
+          if(d<near*factor||d>=range*factor)continue;
+          const hit=seen.get(r.id);
+          if(hit)moving.push({r,mesh,i,hit,base:w.furniture[r.id]});
+          mesh.setMatrixAt(i++,r.matrix)
+        }
+        mesh.count=i;mesh.instanceMatrix.needsUpdate=true
       }
-      mesh.count=i;mesh.instanceMatrix.needsUpdate=true
+    }
+    // Only update visible, unsettled instances. Match time also places a
+    // fallen object correctly for a spectator arriving after the collision.
+    for(let j=moving.length-1;j>=0;j--){
+      const {r,mesh,i,hit,base}=moving[j],{dx,dz,travel}=hit;
+      const pole=base.key==='light',bin=base.key==='bin';
+      const t=Math.min(1,Math.max(0,clock-hit.tick)/(pole?52:42+travel*4));
+      const u=1-(1-t)**2,bounce=Math.abs(Math.sin(3*Math.PI*t))*(1-t);
+      const tilt=pole?Math.min(1,(t*1.38)**2)-.28*Math.max(0,Math.sin(Math.max(0,t-.725)*22))*(1-t):
+        (bin?5:1)*u;
+      scratch.quaternion.setFromAxisAngle(axis.set(dz,0,-dx),tilt*Math.PI/2);
+      scratch.position.set(r.x-base.x,0,r.z-base.z).applyQuaternion(scratch.quaternion);
+      scratch.position.x+=base.x+dx*travel*u;scratch.position.z+=base.z+dz*travel*u;
+      scratch.position.y+=r.y+Math.abs(Math.sin(tilt*Math.PI/2))*propSizes[base.key][0]*.5+
+        (pole?0:bounce*.43+Math.max(0,-Math.cos(tilt*Math.PI/2))*propSizes[base.key][1]);
+      scratch.rotateY(r.a);scratch.scale.setScalar(r.s);scratch.updateMatrix();
+      mesh.setMatrixAt(i,scratch.matrix);mesh.instanceMatrix.needsUpdate=true;
+      if(t===1)moving.splice(j,1)
     }
   }
 }

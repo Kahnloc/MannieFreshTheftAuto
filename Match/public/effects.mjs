@@ -1,6 +1,7 @@
 import * as T from './lib/three.js';
 import {lengths} from './objects.mjs';
 import {rng} from './city.mjs';
+import {blastEffects} from './blast.mjs';
 const V=T.Vector3;
 const jitter=()=>Math.random()-.5;
 function cloudMap(haze){
@@ -16,7 +17,8 @@ function cloudMap(haze){
 }
 // One short trace for an instantaneous shot. The projectile trail instead
 // follows authoritative positions and disappears with its snapshot ID.
-export function actionEffects(scene,camera){
+export function actionEffects(scene,camera,mobile=false){
+  const blasts=blastEffects(scene,camera,mobile);
   const sparks=cloudMap(false),haze=cloudMap(true),lineGeo=new T.BoxGeometry(),core=new T.SphereGeometry(1,12,9);
   const glow=new T.PointLight(0xff9540,0,11),light=new T.PointLight(0xffbc69,0,16);scene.add(glow,light);
   const particles=[],flying=new Map();
@@ -97,20 +99,18 @@ export function actionEffects(scene,camera){
   function boom(e){
     let p=new V(...e.o),range=camera.position.distanceTo(p);
     if(range>200)return 0;
-    light.position.copy(p);light.intensity=510;
-    pop(p,0xff9d36,6.4,.41);pop(p,0xffe8b9,3.25,.29);
-    for(let i=0;i<20;i++){
-      const v=new V(jitter()*10,Math.random()*7.1,jitter()*10);
-      const origin=p.clone().addScaledVector(v,.138);
-      pop(origin,i%2?0xff6218:0xffad42,1.6+Math.random()*2.8,.28+Math.random()*.36,v);
-      pop(origin,i%2?0x494446:0x685d5b,1+Math.random(),.92+Math.random()*1.34,v.clone().multiplyScalar(.52).add(new V(0,1.34,0)),true,.87)
-    }
-    streaks(p,32,10);return Math.min(.89,6.8/Math.max(1,range))
+    const vehicle=e.vehicle>=0;
+    light.position.copy(p);light.position.y+=.84;
+    light.intensity=vehicle?1420:770;light.color.set(vehicle?0xff7e2a:0xffae4a);
+    pop(p,0xff9d36,vehicle?9:6.4,.25);pop(p,0xfff4d6,vehicle?4.85:3.25,.132);
+    blasts.boom(p,vehicle,e.gun===-2,range>70);
+    return Math.min(.89,(vehicle?8.3:6.8)/Math.max(1,range))
   }
   function vehicle(pos,drift=false){
     pop(pos,drift?0xbbbdc0:0x453e40,drift?.67:.93,drift?.68:1.6,new V(jitter(),drift?.42:2,jitter()),true,drift?.32:.66)
   }
   function update(shots,dt){
+    blasts.update(dt);
     for(const o of bolts)if(o.line.visible){
       o.line.material.opacity=Math.max(0,1-o.age/.135);
       o.line.visible=o.age<.135;o.age+=dt
@@ -150,5 +150,5 @@ export function actionEffects(scene,camera){
     }
     glow.intensity*=Math.exp(-dt*21);light.intensity*=Math.exp(-dt*8)
   }
-  return {flash,boom,vehicle,update,electricBurst}
+  return {flash,boom,crash:blasts.crash,vehicle,update,electricBurst}
 }

@@ -125,6 +125,7 @@ test('wall response preserves tangential velocity and gentle contact cannot farm
   assert.equal(reverse.hit.zone,1);assert.equal(graze.hit.zone,2);
   close(graze.hit.speed,direct.hit.speed*Math.cos(1.12));
   assert(graze.hit.n*2<direct.hit.n);assert(graze.p.vx>20&&direct.c.s<0);
+  assert(graze.c.spin>0&&direct.c.spin===0);
   assert.equal(wall(0,5).hit,undefined);
   direct.run(180,K.W);
   assert.equal(events(direct.m,'impact').length,1)
@@ -172,8 +173,9 @@ test('a simultaneous two-driver wreck preserves both drivers for scoring',()=>{
 test('traffic reacts to an obstruction and cannot repeatedly damage the same parked car',()=>{
   const {m,cars:[traffic,parked],run}=lot([[0,4.6,0,0,13],[0,0,0,0]]);
   traffic.s=13;run();
-  assert(traffic.s<1&&parked.hp<fleet[0][8]);assert.equal(events(m,'impact').length,2);
-  run(90);assert.equal(events(m,'impact').length,2)
+  assert(traffic.s>0&&traffic.s<7&&parked.s>traffic.s);
+  assert(parked.hp<fleet[0][8]);assert.equal(events(m,'impact').length,2);
+  run(90);assert(parked.z< -1);assert.equal(events(m,'impact').length,2)
 });
 
 test('healthy handling is unchanged, damaged front and side panels affect performance',()=>{

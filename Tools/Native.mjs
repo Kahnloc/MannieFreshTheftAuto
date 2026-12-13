@@ -18,7 +18,7 @@ async function play(){
   const input=createInterface({input:process.stdin,output:process.stdout});
   let match;
   try{
-    console.log('\n  BREAKLINE    /    PORT SOL       06\n');
+    console.log('\n  BREAKLINE    /    PORT SOL       07\n');
     console.log('  1    Practice with six bots\n  2    Host on LAN\n  3    Host on LAN with six bots\n  4    Join a friend\n');
     const mode=(await input.question('Mode [1] > ')).trim()||'1';
     if(!/^[1-4]$/.test(mode))throw new Error('Choose a number from 1 through 4.');

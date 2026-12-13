@@ -375,7 +375,9 @@ export function rollVehicle(o,state,dt,distance,models,index){
   if(near){
     const gear=data.gear??=buildGear(o,source,t,index,color,models.probe);
     const {body,panels,control}=gear;
-    body.rotation.set(.027*state.braking,0,state.lean*(isBike(t)?.39:-.039),'YXZ');
+    const rock=state.skid?Math.sin(state.skid*.24)*Math.min(1,state.skid/18):0;
+    body.rotation.set(.027*state.braking+.027*rock,0,state.lean*(isBike(t)?.39:-.039)
+      +(state.spin||0)*(isBike(t)?.105:.024)+rock*.013,'YXZ');
     body.position.y=stage===3?-.077:0;
     control.brakeGlow.value=state.braking>.08?2.3:.27;
     control.scorched.value=stage===3;

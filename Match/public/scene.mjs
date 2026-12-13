@@ -137,7 +137,7 @@ export async function renderCity(canvas,w,mobile=false){
   const drawGuide=arcGuide(document.getElementById('flight'));
   const drawOrbs=worldOrbs(scene,painted);
   const arms=new T.Group();cam.add(arms);
-  const held=orb();held.position.set(.015,-.044,.02);arms.add(held);
+  const held=orb(painted);held.position.set(-.006,-.033,-.004);held.scale.setScalar(.88);arms.add(held);
   const hands=finish(newBody(avatars[0],true),maps,true,true);hands.rotation.y=Math.PI;arms.add(hands);
   const viewModels=gunTemplates.map(template=>template.clone());
   // This little panel rides on the in-world prop. Update only on state changes.
@@ -194,7 +194,7 @@ export async function renderCity(canvas,w,mobile=false){
     for(let i=0;i<3;i++)for(let s of [-1,1])piece(pad,'3bffca',s*.48,.1,i*.72-.7,1.2,.044,.17).rotation.y=-s*.52;
     pad.position.set(x,y+.14,z);scene.add(pad)
   }
-  const runners=new Map(),covers=[],fx=actionEffects(scene,cam),springs=springFX(scene);
+  const runners=new Map(),covers=[],fx=actionEffects(scene,cam,mobile),springs=springFX(scene);
   const layer=document.getElementById('opponents');
   function actor(p){
     const body=p.id===1?prototype:newBody(avatars[(p.id-1)%2],false,[0x153755,0xebe0c8,0xb84123,0x318175,0x5b395b,0xe9ad63][(p.id-1)%6]);
@@ -206,7 +206,7 @@ export async function renderCity(canvas,w,mobile=false){
     root.add(body);blob(root,1.35,1.12);scene.add(root);root.position.set(p.x,p.y,p.z);
     const label=document.createElement('div');label.className='enemy';label.textContent=p.name;
     label.appendChild(document.createElement('i'));layer.appendChild(label);
-    const grenade=orb();grenade.visible=false;root.add(grenade);
+    const grenade=orb(painted);grenade.visible=false;root.add(grenade);
     const data={root,body,grenade,phase:0,crouch:0,recoil:0,gun:null,last:-1,label,air:0,land:0,hurt:0,down:0,side:1,pulse:0};
     runners.set(p.id,data);return data
   }
@@ -244,6 +244,7 @@ export async function renderCity(canvas,w,mobile=false){
       }
       fx.flash(e,own&&!third?viewGun:actor?.gun)
     }
+    if(e.type==='impact'||e.type==='scatter')fx.crash(e);
     if(e.type==='boom')shake=Math.max(shake,fx.boom(e))
   }
   function draw(game,dt,time){
@@ -303,7 +304,7 @@ export async function renderCity(canvas,w,mobile=false){
       punch*=Math.exp(-13*dt);impulse*=Math.exp(-5.5*dt);
       const sprint=!car&&!p.duck&&p.floor?clamp((speed-5)/1.6,0,1)*(1-ads):0;
       const scoped=gunId===8||gunId===4;
-      arms.position.set((.211+.012*Math.sin(bob)+.028*sprint)*(1-ads),
+      arms.position.set((.211+.012*Math.sin(bob)+.028*sprint-(p.preparing?.015:0))*(1-ads),
         -.192+ads*(scoped?.011:.094)+nod*.62-tilt*style.dip-.029*sprint-swap*.21-.038*impulse*(1-ads)
           +(p.preparing?(p.underhand?.019:.074):0)-toss*.18,
         -.535+kick*style.back+ads*.145+.031*Math.abs(punch)+(p.preparing?.13:0));
@@ -378,7 +379,7 @@ export async function renderCity(canvas,w,mobile=false){
     if(!live){arms.visible=false;drawGuide(null)}
     drawOrbs(game.frags,dt);
     maps.seconds.value=time;
-    cam.updateProjectionMatrix();populate(cam.position,profile);updateArchitecture(cam.position,profile);
+    cam.updateProjectionMatrix();populate(cam.position,profile,game.tick,dt);updateArchitecture(cam.position,profile);
     beach(cam.position,profile);garden(cam.position,profile);shops(cam.position,profile);signals(cam.position,game.tick);
     sun.target.position.set(Math.round(cam.position.x/4)*4,0,Math.round(cam.position.z/4)*4);
     sun.position.copy(sun.target.position).add(new V(-85,73,68));

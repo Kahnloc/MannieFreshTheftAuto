@@ -31,7 +31,7 @@ export const collisionHeight=t=>t===11?1.25:fleet[t][7];
 export const isBike=t=>fleet[t][1]==='bike';
 export function city(render=false){
   const boxes=[],solids=[],palms=[],signs=[],cars=[],items=[],spawns=[],pads=[],props=[],grid=new Map(),rand=rng(202608);
-  const decoration=rng(72);
+  const decoration=rng(72),furniture=[],streetKeys=new Map();
   const prop=(key,x,z,angle=0,scale=1,y=.055)=>props.push([key,x,y,z,angle,scale]);
   const pick=a=>a[Math.floor(rand()*a.length)], cell=(x,z)=>Math.floor(x/25)+Math.floor(z/25)*200;
   function solid(x,z,w,d,h,b=0){
@@ -39,6 +39,13 @@ export function city(render=false){
     for(let i=Math.floor(s.l/25);i<=Math.floor(s.r/25);i++)for(let j=Math.floor(s.t/25);j<=Math.floor(s.f/25);j++){
       let k=i+j*200;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(s)
     }
+    return s
+  }
+  function street(key,x,z,r,h,modelX=x,modelZ=z){
+    const b=solid(x,z,r,r,h);
+    b.street=furniture.length;
+    if(render)streetKeys.set(key+'/'+modelX+'/'+modelZ,b.street);
+    furniture.push({key,x,z,threshold:{bin:2,meter:4,hydrant:9,light:12}[key]})
   }
   function near(x,z,r=3){
     const k=cell(x-r,z-r);
@@ -158,10 +165,11 @@ export function city(render=false){
       }
       // Major street furniture provides real cover. Keep the same spatial
       // index on the server, the predicting browser and the native bake.
-      solid(x+s*50.58,z+s*28,.23,.23,6.9);
-      solid(x+s*22,z-s*50.58,.23,.23,6.9);
-      solid(x+s*48,z+s*31,.53,.53,1.04);
-      solid(x+s*49,z-s*41,.32,.32,.81);
+      street('light',x+s*50.58,z+s*28,.23,6.9,x+s*51.73,z+s*28);
+      street('light',x+s*22,z-s*50.58,.23,6.9,x+s*22,z-s*51.73);
+      street('bin',x+s*48,z+s*31,.53,1.04);
+      street('hydrant',x+s*49,z-s*41,.32,.81);
+      for(const j of [-30,-11,10,29])street('meter',x+s*51.18,z-j,.22,1.34);
       solid(x-s*10,z+s*49,4.49,1.57,2.93);
       for(let j of [-17,16])solid(x+s*47.55,z+j,.44,.44,4.2);
       solid(x+s*36,z+s*47,.43,.43,4.2);
@@ -243,8 +251,10 @@ export function city(render=false){
   for(let [x,z] of [[0,15],[-3,-35],[45,2],[-54,-3],[1,65],[0,-94],[90,-4],[-96,4],[14,40],[-15,70],[75,-14],[-64,14],[13,-62],[-14,-87],[6,105],[99,14]])
     spawns.push([x,z]);
   const world={boxes,solids,palms,props,signs,cars,items,spawns,pads,covers:[],
+    furniture,streetKeys,knocked:new Map(),
     near(x,z,r=3){
-      const list=near(x,z,r);
+      let list=near(x,z,r);
+      if(world.knocked.size)list=[...list].filter(b=>b.street===undefined||!world.knocked.has(b.street));
       if(!world.covers.length)return list;
       return [...list,...world.covers.filter(s=>s.r>=x-r&&s.l<=x+r&&s.f>=z-r&&s.t<=z+r)]
     }

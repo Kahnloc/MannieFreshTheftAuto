@@ -132,11 +132,14 @@ void APortPawn::UpdateSight(const FVector& Origin,const FVector& Forward)
     if(!ArcView||(!Throwing&&Gear.Num()<12))return;
     const bool Short=Throwing&&Me->GetBoolField(TEXT("underhand"));
     const double Speed=(Spec.IsValid()?Spec->GetNumberField(Short?TEXT("short"):TEXT("speed")):
-        Throwing?(Short?11.:25.):Gear[11]->AsNumber())*100.;
+        Throwing?(Short?5.6:28.):Gear[11]->AsNumber())*100.;
     const double Gravity=(Spec.IsValid()?Spec->GetNumberField(TEXT("gravity")):Throwing?18.:13.5)*100.;
     if(Speed<=0.)return;
     const int32 Duration=Throwing&&Spec.IsValid()?Spec->GetIntegerField(TEXT("life")):150;
-    const FVector Direction=Throwing?FRotator(FMath::RadiansToDegrees(Pitch),FMath::RadiansToDegrees(Yaw),0.).Vector():Forward;
+    const TCHAR* BiasKey=Short?TEXT("shortBias"):TEXT("pitchBias");
+    const double Bias=Throwing&&Spec.IsValid()&&Spec->HasField(BiasKey)?Spec->GetNumberField(BiasKey):0.;
+    const double TossPitch=Pitch+Bias*FMath::Cos(Pitch);
+    const FVector Direction=Throwing?FRotator(FMath::RadiansToDegrees(TossPitch),FMath::RadiansToDegrees(Yaw),0.).Vector():Forward;
     FVector Position=Origin,Velocity=Direction*Speed;
     for(int32 Frame=1;Frame<=Duration;Frame++){
         const FVector Delta=FPortGuide::Advance(Velocity,Gravity);

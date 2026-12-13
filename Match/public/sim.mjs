@@ -31,7 +31,7 @@ export function points(gun,t,crit=false){
 }
 export function makeCar([x,z,a,t,auto=0],id){return {
   id,x,z,a,t,auto,s:0,drift:0,hp:fleet[t][8],driver:0,down:0,lean:0,braking:0,crash:0,
-  dmg:[0,0,0,0],burn:0
+  dmg:[0,0,0,0],burn:0,spin:0,skid:0
 }}
 // Panel order is front, rear, left, right. The server sends four integer
 // percentages, plus the remaining ticks of any fire or wreck.
@@ -340,43 +340,90 @@ export function impactPoint(c,nx,nz){
   const side=q*nx+s*nz,front=s*nx-q*nz,k=.5/Math.max(Math.abs(side),Math.abs(front));
   return [c.x+k*(q*side*m[5]+s*front*m[6]),collisionHeight(c.t)*.42,c.z+k*(s*side*m[5]-q*front*m[6])]
 }
-// Test the four separating axes of two horizontal rectangles. Use the
-// shallowest contact normal instead of treating every touch as a head-on hit.
-function overlap(q,s,w,l,dx,dz,bq,bs,bw,bl,other){
-  let depth=Infinity,nx=0,nz=0;
+// Test the four separating axes of two horizontal rectangles, using the
+// crossed face for a new impact and the least overlap for a sustained one.
+function overlap(q,s,w,l,dx,dz,bq,bs,bw,bl,other,mx,mz){
+  let depth=Infinity,nx=0,nz=0,entry=-1;
   function axis(x,z){
     const gap=x*dx+z*dz;
     const a=w*Math.abs(x*q+z*s)+l*Math.abs(x*s-z*q);
     const b=bw*Math.abs(x*bq+z*bs)+bl*Math.abs(x*bs-z*bq);
     const d=a+b-Math.abs(gap);
     if(d<=0)return false;
-    if(d<depth){depth=d;nx=gap<0?-x:x;nz=gap<0?-z:z}
+    // A fast corner clip can overlap less sideways than it travels in
+    // one tick. Prefer the face just crossed over the shallow side face.
+    const closing=Math.sign(gap)*(x*mx+z*mz);
+    const time=closing>=d?1-d/closing:-1;
+    if(time>entry||(time===entry&&d<depth)){
+      entry=time;depth=d;nx=gap<0?-x:x;nz=gap<0?-z:z
+    }
     return true
   }
-  if(axis(q,s)&&axis(s,-q)&&axis(bq,bs)&&axis(bs,-bq))return {nx,nz,other}
+  if(!axis(q,s)||!axis(s,-q)||!axis(bq,bs)||!axis(bs,-bq))return;
+  // Centre of the common tangent interval. A bumper-to-bumper hit produces
+  // almost no rotation. Clipping a corner creates a lever arm on both cars.
+  const ta=w*Math.abs(nz*q-nx*s)+l*Math.abs(nz*s+nx*q);
+  const tb=bw*Math.abs(nz*bq-nx*bs)+bl*Math.abs(nz*bs+nx*bq);
+  const offset=dx*nz-dz*nx;
+  const low=Math.max(-ta,offset-tb),high=Math.min(ta,offset+tb);
+  let patch=(low+high)*.5;
+  if(!other){
+    // A long wall covers the car's whole tangent interval. On an oblique
+    // approach it actually touches the leading corner first. Blend back
+    // to the shared midpoint as the bumper becomes flush with the wall.
+    const right=q*nx+s*nz,front=s*nx-q*nz;
+    const corner=(q*nz-s*nx)*Math.sign(right)*w+(s*nz+q*nx)*Math.sign(front)*l;
+    patch+=(clamp(corner,low,high)-patch)*Math.min(.88,Math.abs(right*front)*4)
+  }
+  return {nx,nz,other,arm:patch,otherArm:patch-offset}
 }
 function obstruction(c,x,z,w,cars,q,s){
   const m=fleet[c.t],r=m[5]/2,l=m[6]/2;
   const rx=Math.abs(q)*r+Math.abs(s)*l,rz=Math.abs(s)*r+Math.abs(q)*l;
   for(const b of w.near(x,z,4)){
     if(b.b>=collisionHeight(c.t)||b.h<=.32||x+rx<=b.l||x-rx>=b.r||z+rz<=b.t||z-rz>=b.f)continue;
-    const hit=overlap(q,s,r,l,(b.l+b.r)/2-x,(b.t+b.f)/2-z,1,0,(b.r-b.l)/2,(b.f-b.t)/2,null);
-    if(hit)return hit
+    const hit=overlap(q,s,r,l,(b.l+b.r)/2-x,(b.t+b.f)/2-z,1,0,(b.r-b.l)/2,(b.f-b.t)/2,null,x-c.x,z-c.z);
+    if(hit){hit.street=b.street;return hit}
   }
   for(const v of cars)if(v.id!==c.id&&!v.down&&Math.abs(v.x-x)<6&&Math.abs(v.z-z)<6){
     const other=fleet[v.t];
-    const hit=overlap(q,s,r,l,v.x-x,v.z-z,Math.cos(v.a),Math.sin(v.a),other[5]/2,other[6]/2,v);
+    const hit=overlap(q,s,r,l,v.x-x,v.z-z,Math.cos(v.a),Math.sin(v.a),other[5]/2,other[6]/2,v,x-c.x,z-c.z);
     if(hit)return hit
   }
 }
-export function deflect(c,x,z){
+// Mass and moment of inertia are independent of the vehicle's health.
+const masses=[1490,2240,1690,1550,2520,2760,1130,265,240,1350,1440,205,267];
+const invInertia=fleet.map((g,i)=>12/(masses[i]*(g[5]**2+g[6]**2)));
+export function deflect(c,x,z,spin=0){
   const q=Math.cos(c.a),s=Math.sin(c.a);
-  c.s+=x*s-z*q;
-  if(c.auto){
-    // Traffic stays in its lane. A hit can brake it without steering the
-    // controller onto a sidewalk or reversing the scripted route.
-    c.s=clamp(c.s,0,c.auto);c.braking=1
-  }else c.drift+=x*q+z*s
+  c.s+=x*s-z*q;c.drift+=x*q+z*s;
+  c.spin=clamp((c.spin||0)+spin,-3.6,3.6);
+  if(Math.hypot(x,z)>1.3){
+    c.skid=Math.max(c.skid||0,Math.min(74,Math.ceil(14+Math.hypot(x,z)*2.3)));
+    c.braking=1
+  }
+}
+function rotateSlide(c){
+  if(c.skid)c.skid--;
+  if(!c.spin)return;
+  const angle=c.spin*DT,q=Math.cos(angle),s=Math.sin(angle),speed=c.s;
+  c.a=wrap(c.a+angle);
+  c.s=speed*q+c.drift*s;c.drift=c.drift*q-speed*s;
+  c.spin*=.953;
+  if(Math.abs(c.spin)<.025)c.spin=0
+}
+export function coastCar(c,w,cars){
+  const prev=c.a;
+  rotateSlide(c);
+  const drag=(n,rate)=>Math.sign(n)*Math.max(0,Math.abs(n)-rate*DT);
+  c.s=drag(c.s,c.auto?9.6:7.7);
+  c.drift=drag(c.drift,11.8)*.989;
+  c.lean*=.88;
+  if(c.s||c.drift||c.spin){
+    c.braking=c.auto?1:Math.min(.6,Math.hypot(c.s,c.drift)*.09);
+    return advanceCar(c,w,cars,prev)
+  }
+  c.braking=c.lean=0
 }
 // Prediction can update its own car, never the other driver's velocity,
 // damage or score. Return contact details to the host for the second body.
@@ -388,18 +435,34 @@ export function advanceCar(c,w,cars,prev=c.a){
     const contact=obstruction(c,x,z,w,cars,q,s);
     if(contact){
       const {nx,nz,other}=contact;
-      let speed=vx*nx+vz*nz;
+      let rx=vx,rz=vz;
       if(other){
         const bq=Math.cos(other.a),bs=Math.sin(other.a);
-        speed-=other.s*(nx*bs-nz*bq)+other.drift*(nx*bq+nz*bs)
+        rx-=bs*other.s+bq*other.drift;
+        rz-=bs*other.drift-bq*other.s
       }
+      const arm=contact.arm,bArm=contact.otherArm;
+      const speed=rx*nx+rz*nz+arm*(c.spin||0)-bArm*(other?.spin||0);
       if(speed>0){
+        const prop=w.furniture?.[contact.street];
+        if(prop&&speed>=prop.threshold){
+          const reduction=Math.min(.45,(prop.threshold*.36+1)/speed);
+          deflect(c,-nx*speed*reduction,-nz*speed*reduction,-arm*.08);
+          c.x=x;c.z=z;
+          return {...contact,speed,breakaway:true,dx:vx,dz:vz}
+        }
         c.a=prev;c.crash=speed;
-        const mobile=other&&(other.driver||other.auto);
-        const fraction=mobile?fleet[other.t][8]/(fleet[other.t][8]+fleet[c.t][8]):1;
-        const impulse=1.18*speed;
-        deflect(c,-nx*impulse*fraction,-nz*impulse*fraction);
-        return {...contact,speed,transfer:impulse*(1-fraction)}
+        const invA=1/masses[c.t],invB=other?1/masses[other.t]:0;
+        const ia=invInertia[c.t],ib=other?invInertia[other.t]:0;
+        // Low restitution for sheet metal. A tangential scrape keeps most
+        // of the incoming travel and bleeds energy through tyre friction.
+        const bounce=other?.075:.032;
+        const impulse=(1+bounce)*speed/(invA+invB+arm*arm*ia+bArm*bArm*ib);
+        const tx=-nz,tz=nx,slide=tx*rx+tz*rz;
+        const grip=clamp(slide*.12/(invA+invB),-impulse*.16,impulse*.16);
+        const ix=nx*impulse+tx*grip,iz=nz*impulse+tz*grip;
+        deflect(c,-ix*invA,-iz*invA,-arm*impulse*ia);
+        return {...contact,speed,transfer:impulse*invB,dx:ix*invB,dz:iz*invB,spin:bArm*impulse*ib}
       }
     }
     c.x=x;c.z=z
@@ -409,7 +472,9 @@ function drive(p,c,k,w,cars){
   const spec=fleet[c.t],throttle=!!(k&1)-!!(k&2),steer=!!(k&8)-!!(k&4),brake=!!(k&32);
   const speed=Math.abs(c.s),power=motorPower(c);
   const steering=1-(1-power)*.27-((c.dmg?.[2]||0)+(c.dmg?.[3]||0))*.00065;
-  const traction=(brake?.055:.18)*steering;
+  const traction=(c.skid?.032:brake?.055:.18)*steering;
+  const prev=c.a;
+  rotateSlide(c);
   c.crash=0;c.braking+=((brake||throttle*c.s<0?1:throttle?-.36:0)-c.braking)*.12;
   c.s+=throttle*DT*(throttle*c.s<0?29:spec[3]*power)*(brake?.45:1);
   c.s*=brake?.974:throttle?.999:.983;
@@ -417,7 +482,7 @@ function drive(p,c,k,w,cars){
   c.s=clamp(c.s,-13,spec[2]);
   c.lean+=(steer*clamp(speed*.12,0,1)-c.lean)*.15;
   const delta=spec[4]*steering*c.lean*DT*Math.sign(c.s)*(brake?1.52:1)/(1+speed*.023);
-  const prev=c.a;c.a=wrap(c.a+delta);
+  c.a=wrap(c.a+delta);
   c.drift=(c.drift-delta*c.s)*(1-traction);
   const impact=advanceCar(c,w,cars,prev);
   const q=Math.cos(c.a),s=Math.sin(c.a);

@@ -31,8 +31,8 @@ bool FPortCometTest::RunTest(const FString& Parameters)
 
     // Reference values are from the server's predictComet / predictFrag in an
     // empty scene. The visual guide stops at contact before the first bounce.
-    auto Floor=[](double Speed,double Gravity,double Radius){
-        FVector Point(0.,0.,159.),Velocity(Speed,0.,0.);
+    auto Floor=[](double Speed,double Gravity,double Radius,double Pitch){
+        FVector Point(0.,0.,159.),Velocity(Speed*FMath::Cos(Pitch),0.,Speed*FMath::Sin(Pitch));
         for(int32 I=0;I<150;I++){
             const FVector Delta=FPortGuide::Advance(Velocity,Gravity);
             if(Point.Z+Delta.Z<=Radius)return Point.X+Delta.X*(Radius-Point.Z)/Delta.Z;
@@ -40,9 +40,9 @@ bool FPortCometTest::RunTest(const FString& Parameters)
         }
         return -1.;
     };
-    TestTrue(TEXT("Comet guide"),FMath::IsNearlyEqual(Floor(4400.,1350.,0.),2098.8506,.01));
-    TestTrue(TEXT("Regular toss guide"),FMath::IsNearlyEqual(Floor(2500.,1800.,9.5),998.2639,.01));
-    TestTrue(TEXT("Short toss guide"),FMath::IsNearlyEqual(Floor(1100.,1800.,9.5),439.2361,.01));
+    TestTrue(TEXT("Comet guide"),FMath::IsNearlyEqual(Floor(4400.,1350.,0.,0.),2098.8506,.01));
+    TestTrue(TEXT("Regular toss guide"),FMath::IsNearlyEqual(Floor(2800.,1800.,9.5,.055),1375.2539,.01));
+    TestTrue(TEXT("Short toss guide"),FMath::IsNearlyEqual(Floor(560.,1800.,9.5,-.125),201.7519,.01));
     const FBox Wall(FVector(125.,-45.,0.),FVector(140.,45.,210.));
     const FVector Origin(0.,0.,110.);
     const double Contact=FPortGuide::BoxDistance(Origin,FVector::ForwardVector,Wall,250.);

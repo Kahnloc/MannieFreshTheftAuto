@@ -178,8 +178,9 @@ if 'meshKeys' in data:
     assert comet[0]=='Comet' and comet[2]==5 and comet[4]==285 and comet[6]==0
     assert data['comet']['speed']==comet[11]==44 and data['comet']['gravity']==13.5
     assert data['frag']['life']==150 and data['frag']['short']<data['frag']['speed']
-    def ground_preview(speed,gravity,radius=0):
-        x,y,vy=0.,1.59,0.
+    def ground_preview(speed,gravity,radius=0,pitch=0):
+        x,y,vy=0.,1.59,speed*math.sin(pitch)
+        speed*=math.cos(pitch)
         for tick in range(1,151):
             vy-=gravity/60.
             if y+vy/60.<=radius:
@@ -188,9 +189,10 @@ if 'meshKeys' in data:
             y+=vy/60.
         raise AssertionError('guide never meets the floor')
     for spec,key,ticks,distance in [(data['comet'],'speed',29,20.9885057471),
-                                     (data['frag'],'speed',24,9.9826388889),
-                                     (data['frag'],'short',24,4.3923611111)]:
-        n,landing=ground_preview(spec[key],spec['gravity'],spec.get('radius',0.))
+                                     (data['frag'],'speed',30,13.7525386851),
+                                     (data['frag'],'short',22,2.0175189422)]:
+        bias=spec.get('shortBias' if key=='short' else 'pitchBias',0.)
+        n,landing=ground_preview(spec[key],spec['gravity'],spec.get('radius',0.),bias)
         assert n==ticks and abs(landing-distance)<1e-6
     print('Baked equipment timing and three preview paths match shared reference values')
     assert all(row[0] in data['meshKeys'] and len(row)==6 for row in data.get('props',[]))

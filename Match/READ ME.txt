@@ -1,4 +1,4 @@
-BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 06
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 07
 =======================================================================
 
 Extract the whole folder before you start. Leave the console window open.
@@ -33,7 +33,11 @@ The beach beyond the seawall is scenery.
 Bots have different reaction times and aiming habits. Sidestep or break
 their line of sight to make them lose track of you.
 
-Vehicles take about a third of the previous combat damage. Only the hardest
+Parked cars and bikes slide and spin when hit. Traffic can be knocked out
+of its lane and will try to steer back. Hard impacts can knock over bins,
+meters, hydrants and streetlights. Buildings and large scenery stay fixed.
+
+Vehicle durability is unchanged from the last playtest. Only the hardest
 impact in a 0.75-second pileup counts, capped at 15% of maximum durability.
 Fire starts at 10% durability. Press E to get out before the timer expires.
 Further hits can destroy it sooner. Motorcycle riders remain exposed.
@@ -50,6 +54,10 @@ impact preview. Click once per shot. R loads a round at a time, up to five.
 G throws a hand grenade. Hold G to preview its first bounce. Hold right
 mouse too for a short toss. Release G to throw or Q to cancel. The timer
 starts on release and lasts 2.5 seconds. Three per life, no cooldown.
+The blue guide ends at first contact or a burst in flight. On level ground
+the normal throw first bounces about 14 m away and the short toss about
+2 m away. The grenade can keep rolling. It deals 165 damage out to 2.75 m,
+falling to zero at 5.5 m. You can take damage from your own throws.
 
 The starting Tempest is HITSCAN. The server resolves each shot instantly.
 Sunburst and Comet are PROJECTILE pickups. Watch the trail and flight count.

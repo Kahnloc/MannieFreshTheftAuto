@@ -3,7 +3,7 @@ import {ArenaBot} from './bots.mjs';
 import {points,HP,combatStep,equip,delivery,traceShot,abilities,applySlow,TERSLA_ACTIVE} from './public/sim.mjs';
 import {advanceComet,cometSplash,playerProximity,cancelReload} from './public/sim.mjs';
 import {throwFrag,advanceFrags} from './public/frags.mjs';
-import {carSurface,impactPoint,motorPower,advanceCar,deflect} from './public/sim.mjs';
+import {carSurface,impactPoint,motorPower,advanceCar,coastCar,deflect,wrap} from './public/sim.mjs';
 import {DT,K,player,makeCar,look,eye,dist,sceneRay,carRay,clear,motion,gear,interactable,cone} from './public/sim.mjs';
 const at=(o,d,t)=>o.map((n,i)=>n+d[i]*t);
 const MIN_IMPACT_SPEED=10, MAX_IMPACT_FRACTION=.15, PILEUP_TICKS=45;
@@ -158,7 +158,7 @@ export class Match{
   wreck(c,owner,gun){
     if(c.down)return;
     // Mark it destroyed before resolving any chain reaction.
-    c.down=720;c.hp=c.burn=c.s=c.drift=c.lean=0;
+    c.down=720;c.hp=c.burn=c.s=c.drift=c.lean=c.spin=c.skid=0;
     this.impacts.delete(c);this.burning.delete(c.id);this.changed.add(c.id);
     if(c.driver){
       const driver=this.people.get(c.driver);
@@ -173,16 +173,39 @@ export class Match{
     this.contacts.set(key,this.tick+24);
     return fresh
   }
-  impact(c,{other,nx,nz,speed,transfer}){
+  tossProp(id,dx,dz,speed){
+    const {key,x,z}=this.w.furniture[id];
+    if(this.w.knocked.has(id))return;
+    if(!dx&&!dz)dz=1;
+    const length=Math.hypot(dx,dz);
+    dx/=length;dz/=length;
+    let travel=key==='light'?.24:clamp(speed*(key==='bin'?.32:.16),.5,9);
+    // The resting position must stay in front of the next fixed obstacle.
+    for(let k=.4;k<travel;k+=.4){
+      if([...this.w.near(x+k*dx,z+k*dz,1)].some(b=>b.street!==id&&b.b<1&&b.h>.32&&
+          x+k*dx>=b.l-.26&&x+k*dx<=b.r+.26&&z+k*dz>=b.t-.26&&z+k*dz<=b.f+.26)){
+        travel=k-.4;break
+      }
+    }
+    this.w.knocked.set(id,{tick:this.tick,dx,dz,travel});
+    this.propsDirty=true;
+    this.events.push({type:'scatter',street:id,o:[x,.45,z],speed,kind:key})
+  }
+  impact(c,{other,nx,nz,speed,transfer,dx,dz,spin,street,breakaway}){
+    if(breakaway){
+      this.tossProp(street,dx,dz,speed);
+      this.changed.add(c.id);
+      return
+    }
     if(other&&transfer){
-      deflect(other,nx*transfer,nz*transfer);
+      deflect(other,dx??nx*transfer,dz??nz*transfer,spin);
       this.changed.add(other.id)
     }
     if(speed<=MIN_IMPACT_SPEED)return;
     const key=other?Math.min(c.id,other.id)+':'+Math.max(c.id,other.id):'wall:'+c.id;
     if(!this.freshContact(key))return;
     // Only closing velocity along the contact normal contributes to damage.
-    // Durability also acts as relative mass for arcade collision response.
+    // Keep the existing durability budget independent of the new impulses.
     // Keep both driver IDs through a simultaneous wreck. The first hit
     // can release its driver before the second side is resolved.
     const first=c.driver,second=other?.driver;
@@ -206,6 +229,27 @@ export class Match{
     strike(c,other,1,second||first);
     if(other)strike(other,c,-1,first||second)
   }
+  // Resolve after damage so a knocked-down prop still shields this tick.
+  shock(o,r){
+    const strength=(x,z,margin)=>{
+      const d=[x-o[0],.62-o[1],z-o[2]],len=Math.hypot(...d),end=len-margin;
+      if(len>=r||end>0&&sceneRay(this.w,o,d.map(a=>a/len),end)<end)return 0;
+      return 1-len/r
+    };
+    for(const c of this.cars){
+      if(c.down||Math.abs(c.x-o[0])>=r||Math.abs(c.z-o[2])>=r)continue;
+      const kick=strength(c.x,c.z,.1)*(isBike(c.t)?7:3.3);
+      if(kick<.4)continue;
+      const dx=c.x-o[0],dz=c.z-o[2],s=kick/Math.max(.1,Math.hypot(dx,dz));
+      deflect(c,dx*s,dz*s,(dx*Math.cos(c.a)+dz*Math.sin(c.a))*s*.13);
+      this.changed.add(c.id)
+    }
+    for(const {street} of this.w.near(o[0],o[2],r)){
+      if(street===undefined)continue;
+      const {x,z,threshold}=this.w.furniture[street],kick=strength(x,z,.4)*14;
+      if(kick>threshold)this.tossProp(street,x-o[0],z-o[2],kick)
+    }
+  }
   blast(o,r,n,owner,gun,projectile=0,vehicle=-1,electricTarget=null){
     this.events.push({type:'boom',o,r,owner,gun,projectile,vehicle});
     const dose=(p,y)=>{
@@ -220,6 +264,7 @@ export class Match{
     for(let c of this.cars)if(!c.down&&Math.abs(c.x-o[0])<r){
       let points=dose(c,.93);if(points)this.vehicleHit(c,points,owner,gun,o)
     }
+    this.shock(o,r)
   }
   rememberPoses(){
     // Keep immutable geometry only. Never mutate/replay a past player's
@@ -317,6 +362,7 @@ export class Match{
       if(n&&visible(point,0,c))dents.push([c,Math.round(n*.65)])
     }
     for(const [c,n] of dents)this.vehicleHit(c,n,owner,gun,o)
+    this.shock(start,r)
   }
   projectiles(){
     this.shots=this.shots.filter(s=>{
@@ -343,11 +389,24 @@ export class Match{
     const lights=(this.tick%1080)/60;
     const persons=[...this.people.values()].filter(p=>!p.down&&p.car<0);
     for(let c of this.cars){
-      if(!c.auto||c.down)continue;
-      const east=Math.abs(Math.sin(c.a))>.5,dir=east?Math.sign(c.a):c.a===0?-1:1;
+      if(c.driver||c.down)continue;
+      if(c.skid||(!c.auto&&(c.s||c.drift||c.spin))){
+        const hit=coastCar(c,this.w,this.cars);
+        if(hit)this.impact(c,hit);
+        this.changed.add(c.id);
+        continue
+      }
+      if(!c.auto)continue;
+      const route=this.w.cars[c.id],heading=route?.[2]??c.a;
+      const east=Math.abs(Math.sin(heading))>.5,dir=east?Math.sign(heading):heading===0?-1:1;
       const along=east?'x':'z',across=east?'z':'x',edge=east?750:1000;
+      const lane=route?.[east?1:0]??c[across];
+      const error=clamp((lane-c[across])*(east?dir:-dir)*.15,-.48,.48);
+      const turn=wrap(heading+error-c.a);
+      if(Math.abs(turn)>.00001)c.a=wrap(c.a+clamp(turn,-.028,.028));
+      c.drift*=.84;c.spin=0;
       const stopAt=(Math.round(c[along]/125)*125-c[along])*dir;
-      let free=(east?lights<8:lights>=9&&lights<17)||stopAt<13.5||stopAt>13.5+c.s*.8+1;
+      let free=Math.abs(turn)<.8&&((east?lights<8:lights>=9&&lights<17)||stopAt<13.5||stopAt>13.5+c.s*.8+1);
       if(free){
         const near=q=>q!==c&&!q.down&&Math.abs(c[across]-q[across])<2.15&&
           (q[along]-c[along])*dir>0&&(q[along]-c[along])*dir<5.9+c.s*.51;
@@ -366,6 +425,12 @@ export class Match{
   }
   step(commands){
     this.tick++;
+    for(const [id,item] of this.w.knocked){
+      if(this.tick-item.tick<60*28||this.tick%60)continue;
+      const {x,z}=this.w.furniture[id];
+      if(this.cars.some(c=>Math.hypot(c.x-x,c.z-z)<3.5)||[...this.people.values()].some(p=>Math.hypot(p.x-x,p.z-z)<3))continue;
+      this.w.knocked.delete(id);this.propsDirty=true
+    }
     // Start new slows after this movement tick, independent of the order in
     // which opponents joined. Each victim gets exactly 180 or 300 full ticks.
     this.pendingSlows=[];
@@ -448,8 +513,10 @@ export class Match{
       !viewer||!c.auto||c.down||this.restored.has(c.id)||dist(c,viewer)<250);
     // Initial join skips old effects. Periodic full car snapshots still need
     // to deliver all live hits, shots and spawn events for this network frame.
-    return {type:'state',tick:this.tick,covers:this.w.covers,people:[...this.people.values()],cars,missing:this.missing,shots:this.shots,frags:this.frags,events:full&&!viewer?[]:this.events}
+    return {type:'state',tick:this.tick,covers:this.w.covers,people:[...this.people.values()],cars,
+      knocked:full||this.propsDirty?[...this.w.knocked]:undefined,
+      missing:this.missing,shots:this.shots,frags:this.frags,events:full&&!viewer?[]:this.events}
   }
-  flush(){this.events=[];this.changed.clear();this.restored.clear()}
+  flush(){this.events=[];this.changed.clear();this.restored.clear();this.propsDirty=false}
 }
 

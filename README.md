@@ -2,13 +2,36 @@
 
 An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
 
-## Playtest 06
+## Playtest 07
 
-Start a new room and check for **PLAYTEST 06**. Use the two arrows in the upper-right of the lobby or the left and right arrow keys to preview the featured vehicles. Enter the match and walk to one of them to drive. The preview does not change your spawn or reserve a vehicle.
+Start a fresh match and look for **PLAYTEST 07** in the lobby. The updated host supplies the physics for every browser in the room.
+
+- Parked and occupied vehicles can slide, turn and push one another through a pileup. A corner hit can spin a car. Traffic brakes and tries to return to its lane. The previous damage cap still applies.
+- Bins, parking meters, hydrants and streetlights break away from their mounts. The server records 3,072 of these objects and sends each change to the room. After 28 seconds an object can return once the original spot is clear. Fallen props are visual debris. Buildings, large trees and fixed scenery stay in place.
+- Explosions can shove vehicles and street furniture. The browser renders animated fire, drifting smoke, sparks, flying chips, dust and fading pavement marks. Vehicle wrecks have taller and longer-lived plumes. Mobile uses a smaller effects pool.
+- The new Port Sol 03 skin, effects and falling street furniture are browser features. The native project's shared city data and trajectory guide have been updated. The native client has not been compiled or verified in Unreal for this release.
+
+### Grenade reference and measurements
+
+The damage curve follows Embark's published [165 maximum damage](https://www.reachthefinals.com/patchnotes/12-00), [2.75 m and 5.5 m radii](https://www.reachthefinals.com/patchnotes/900) and [linear falloff](https://www.reachthefinals.com/patchnotes/340). Ground bursts measure distance to the nearest height on the player's vertical centre line. A target at 4.125 m takes 83 damage after rounding. Cover blocks the blast. The game keeps three charges per life and no recharge timer.
+
+The two throws, preview and delayed burst follow the [community description of in-game grenades](https://www.thefinals.wiki/wiki/Grenades). The 2.5-second timer, flight parameters and bounce strengths are Breakline estimates. The guide ends at the first contact or at the burst if it happens in midair. A wall redirects the throw more sharply than a vehicle or runner. Ground impacts turn into shorter hops and then a roll. Contact itself deals no damage.
+
+| Standing on flat ground in Breakline | First contact | Burst distance from start |
+| --- | ---: | ---: |
+| Level overhand throw | 13.75 m | 27.81 m |
+| Level short toss | 2.02 m | 3.61 m |
+| Longest distance measured in each column | 44.70 m | 51.88 m |
+
+The last row gives separate maxima from a sweep of 91 camera elevations. All distances are horizontal. Run `node --test Tests/frags.test.mjs Tests/momentum.test.mjs` to reproduce the checks. With Playwright and Chrome installed, `node Tests/visual-effects.cjs` captures the grenade, two explosion types and a streetlight collision in `Dist`.
+
+### Vehicle preview and city
+
+Use the two arrows in the upper-right of the lobby or the left and right arrow keys to preview the featured vehicles. Enter the match and walk to one of them to drive. The preview does not change your spawn or reserve a vehicle.
 
 The new vehicle models depict an early Ferrari 348 TB, a 1990 Mercedes-Benz 190 E Evolution II and a red 1999 Ducati 748 Biposto. The Ducati has a lower riding pose in the browser. Both geometry levels are exported to the Unreal project. The Ferrari uses an original numeric badge.
 
-Port Sol has new café terraces, three-dimensional projecting signs, panoramic shop windows, scanned brick finishes, lower afternoon sunlight, contact shadows beneath the wheels and reflections made from a capture of the city centre. The reflections use a single fixed panorama with a position adjustment. They do not reproduce changing traffic or every street. Shop interiors and the new outdoor tables are scenery. All gameplay collision and driving parameters are unchanged.
+Port Sol has café terraces, three-dimensional projecting signs, panoramic shop windows, scanned brick finishes, lower afternoon sunlight, contact shadows beneath the wheels and reflections made from a capture of the city centre. The reflections use a single fixed panorama with a position adjustment. They do not reproduce changing traffic or every street. Shop interiors and outdoor tables are scenery.
 
 These city features and the lobby preview are browser-specific. The visual regression tools include `node Tests/showcase.cjs` for the four lobby views and `node Tests/vehicles-client.cjs` for wheel spacing and damage checks. With Sharp installed and the credited Poly Haven files available, `node Tools/storefront-art.cjs [folder]` packs the shop maps. With Chrome and Playwright installed, `node Tools/probe.cjs` rebuilds the city reflections. The finished assets are included.
 

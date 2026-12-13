@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../Match/game.mjs';
-import {advanceFrags,frag,predictFrag} from '../Match/public/frags.mjs';
+import {advanceFrags,frag,fragDamage,predictFrag,throwFrag} from '../Match/public/frags.mjs';
 import {K,HP,motion,combatStep,makeCar} from '../Match/public/sim.mjs';
 
 function arena(){
@@ -53,6 +53,55 @@ test('no fuse runs in hand, short and long previews match the first bounce, no i
     assert.equal(m.frags.length,1);tick();assert(!m.frags.length);
     assert.equal(m.events.filter(e=>e.type==='boom'&&e.gun===-2).length,1)
   }
+});
+
+test('ground bursts use the full inner band, then linear falloff to zero at the outer edge',()=>{
+  const {m,p}=arena();
+  const distances=[0,2.75,3.5,4.125,5,5.5,5.6],damage=[165,165,120,83,30,0,0];
+  const targets=distances.map((x,i)=>Object.assign(m.add('Test'+i),{x,y:0,z:0,shield:0}));
+  m.frags=[{id:1,owner:p.id,life:1,o:[0,.096,0],v:[0,0,0],asleep:true}];
+  advanceFrags(m);
+  assert.deepEqual(distances.map(fragDamage),damage);
+  assert.deepEqual(targets.map(q=>HP-q.hp),damage)
+});
+
+test('level throws bank, roll to rest and keep ticking silently, while high throws can burst in flight',()=>{
+  for(const [underhand,first,last] of [[true,2.018,3.61],[false,13.753,27.81]]){
+    const {m,p}=arena();p.underhand=underhand;
+    const guide=predictFrag(p,m.w,[],[p]);
+    assert(Math.abs(-guide.contact[2]-first)<.001);
+    assert(Math.abs(guide.contact[1]-frag.radius)<.00001);
+    throwFrag(m,p,underhand);
+    const f=m.frags[0];let steps=0;
+    while(m.frags.length){
+      advanceFrags(m);steps++;
+      if(steps===guide.ticks)assert.deepEqual(f.o,guide.impact);
+      assert(f.o[1]>=frag.radius)
+    }
+    assert.equal(steps,150);assert(f.asleep);
+    assert(Math.abs(-f.o[2]-last)<.015);
+    assert.equal(m.events.filter(e=>e.type==='bounce').length,2)
+  }
+  const {m,p}=arena();p.p=Math.PI/3;
+  const path=predictFrag(p,m.w,[],[p]);
+  assert.equal(path.surface,'miss');assert.equal(path.ticks,frag.life);
+  throwFrag(m,p,false);while(m.frags.length)advanceFrags(m);
+  const end=m.events.find(e=>e.type==='boom');
+  assert.deepEqual(end.o,path.impact);assert(end.o[1]>2)
+});
+
+test('standing throws across a one-degree sweep stay inside the measured travel bands',()=>{
+  const {m,p}=arena();let longest=0,furthest=0;
+  for(let deg=0;deg<=90;deg++){
+    p.p=deg*Math.PI/180;
+    const guide=predictFrag(p,m.w,[],[p]);
+    if(guide.surface==='world')longest=Math.max(longest,-guide.contact[2]);
+    throwFrag(m,p,false);const f=m.frags[0];
+    while(m.frags.length)advanceFrags(m);
+    furthest=Math.max(furthest,-f.o[2])
+  }
+  assert(Math.abs(longest-44.70)<.02);
+  assert(Math.abs(furthest-51.88)<.02)
 });
 
 test('cancellation, vehicle entry, KO and holding G across a cancel never spend a charge',()=>{

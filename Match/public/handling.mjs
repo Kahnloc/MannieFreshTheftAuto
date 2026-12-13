@@ -48,25 +48,36 @@ export function arcGuide(canvas){
     }
     ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
     ctx.globalAlpha=p.preparing?1:Math.min(1,p.ads*1.28);ctx.lineJoin=ctx.lineCap='round';
-    const pts=path.points,step=third?1:2;
+    const pts=path.points,step=third||p.preparing?1:2;
     let x,y,started=false;
     ctx.beginPath();
     for(let i=0;i<pts.length;i++){
       if(i<step&&i!==pts.length-1)continue;
-      projected.fromArray(pts[i]).project(camera);
+      projected.fromArray(pts[i]);
+      if(p.preparing&&!third){
+        // Bend the visual origin towards the hand only. Never move the marker.
+        const k=Math.max(0,1-i/Math.min(17,pts.length-1))**2;
+        projected.x+=.19*Math.cos(p.a)*k;projected.z+=.19*Math.sin(p.a)*k;
+        projected.y-=.21*k
+      }
+      projected.project(camera);
       if(projected.z>1||projected.z< -1)continue;
       x=(1+projected.x)*width*.5;y=(1-projected.y)*height*.5;
       if(!third&&Math.hypot(x-width*.5,y-height*.5)<10&&i!==pts.length-1)continue;
       if(!started)ctx.moveTo(x,y);else ctx.lineTo(x,y);
       started=true
     }
-    const color=p.preparing?'#d4ff44':p.tersla>0?'#79f3ff':'#ffca63';
+    const color=p.preparing?'#53dfff':p.tersla>0?'#79f3ff':'#ffca63';
     const stroke=(ink,size)=>{ctx.strokeStyle=ink;ctx.lineWidth=size;ctx.stroke()};
-    ctx.setLineDash([5,6]);ctx.lineDashOffset=-time*16;
-    stroke('#121626a6',3.6);stroke(color,1.7);ctx.setLineDash([]);
+    if(p.preparing){stroke('#0b386499',6);stroke(color,3);stroke('#e3ffff',1)}
+    else{
+      ctx.setLineDash([5,6]);ctx.lineDashOffset=-time*16;
+      stroke('#121626a6',3.6);stroke(color,1.7);ctx.setLineDash([])
+    }
     canvas.dataset.contact=path.surface;
-    if(!path.impact||!started)return;
-    const range=Math.hypot(path.impact[0]-p.x,path.impact[2]-p.z);
+    const marker=path.contact??path.impact;
+    if(!marker||!started)return;
+    const range=Math.hypot(marker[0]-p.x,marker[2]-p.z);
     const hot=range<(p.preparing?frag.outer:gear[6][10])?'#ff7950':color;
     ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);
     stroke('#0c1319a5',4.2);stroke(hot,2);
@@ -75,7 +86,7 @@ export function arcGuide(canvas){
     ctx.font='bold 11px Arial';ctx.textAlign='left';ctx.textBaseline='middle';
     ctx.fillStyle='#081320ca';ctx.fillRect(x+16,y-9,ctx.measureText(label).width+11,18);
     ctx.fillStyle=hot;ctx.fillText(label,x+21,y);
-    return path.impact
+    return marker
   }
 }
 
