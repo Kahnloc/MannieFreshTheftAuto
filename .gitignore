@@ -1,0 +1,12 @@
+.work/
+Dist/
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.VC.db
+Match/runtime/
+*.log
+

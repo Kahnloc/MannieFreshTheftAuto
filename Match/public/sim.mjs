@@ -1,0 +1,593 @@
+import {fleet,HALF_X,HALF_Z,clamp,isBike,collisionHeight} from './city.mjs';
+export const DT=1/60, EYE=1.59, R=.36, TAU=Math.PI*2;
+export const HP=250, SPRINT=6.6, SPRING_COOLDOWN=420;
+export const TERSLA_ACTIVE=300, TERSLA_COOLDOWN=900;
+export const COMET_SPEED=44, COMET_GRAVITY=13.5;
+export const abilities=['Dash','Launch','Barricade','Springboard','Tersla Bullets'];
+export const K={W:1,S:2,A:4,D:8,RUN:16,JUMP:32,DUCK:64,AIM:128,FIRE:256,USE:512,LOAD:1024,SWAP:2048,SPECIAL:4096,GRENADE:8192,CANCEL:16384};
+export const gear=[
+  // name, class, clip, cooldown ticks, refresh ticks, points, cone, count, range, colour, splash, projectile speed
+  ['Vista','Sidearm',16,10,82,38,.010,1,90,'f7eee0'],
+  ['Tempest','Carbine',36,6,123,21,.015,1,155,'57f7cd'],
+  ['Rush','SMG',40,3.6,101,16,.020,1,85,'ffa632'],
+  ['Breaker','Scatter',7,50,148,13,.065,9,42,'ff8056'],
+  ['Meridian','Marksman',15,40/3,122,40,.008,1,220,'9eb6ff'],
+  ['Sunburst','Rocket',3,56,165,125,0,1,162,'ff5430',6.2,42],
+  ['Comet','Launcher',5,3600/71,285,105,0,1,160,'e9b1ff',3,COMET_SPEED],
+  ['Monsoon','Heavy',70,6,213,20,.022,1,146,'f6d04c'],
+  ['Halo','Precision',6,80,153,130,.011,1,330,'bc92fe'],
+  ['Torque','Hand cannon',6,180/7,116,76,.009,1,100,'ffa644'],
+  ['Echo','Burst',27,4,108,24,.013,1,125,'65bfff']
+];
+export const delivery=gun=>gear[gun][11]?'PROJECTILE':'HITSCAN';
+export const fireMode=gun=>gun===6?'TAP':gun===10?'BURST':[1,2,7].includes(gun)?'AUTO':'REPEAT';
+// [full damage until, minimum reached by, retained fraction, critical multiplier].
+export const profiles=[[12,34,.63,1.5],[30,56,.55,1.5],[10,26,.48,1.5],[8,23,.34,1],
+  [42,72,.69,2],[0,0,1,1],[0,0,1,1],[32,57,.59,1.5],[78,140,.83,2],[23,42,.68,2],[32,62,.57,1.5]];
+export function points(gun,t,crit=false){
+  const [a,b,min,m]=profiles[gun];
+  const range=b?1-(1-min)*clamp((t-a)/(b-a),0,1):1;
+  return gear[gun][5]*range*(crit?m:1)
+}
+export function makeCar([x,z,a,t,auto=0],id){return {
+  id,x,z,a,t,auto,s:0,drift:0,hp:fleet[t][8],driver:0,down:0,lean:0,braking:0,crash:0,
+  dmg:[0,0,0,0],burn:0
+}}
+// Panel order is front, rear, left, right. The server sends four integer
+// percentages, plus the remaining ticks of any fire or wreck.
+export function damageStage(c){
+  if(c.down)return 3;
+  if(c.burn)return 2;
+  return c.hp<=fleet[c.t][8]*.5?1:0
+}
+export function motorPower(c){
+  const wear=clamp((.7-c.hp/fleet[c.t][8])/.7,0,1);
+  return 1-wear*(.43+.17*(c.dmg?.[0]||0)/100)
+}
+export function player(id,name,x,z,a){return {
+  id,name,x,z,a,p:0,y:0,vx:0,vy:0,vz:0,hp:HP,car:-1,
+  gun:1,ammo:gear[1][2],second:0,spare:gear[0][2],load:0,cd:0,spareCd:0,
+  loadSpan:0,shell:0,shellSpan:0,
+  grenades:3,preparing:false,underhand:false,
+  fired:0,trigger:0,reloadQueued:false,burst:0,ads:0,climb:0,sway:0,chain:0,rest:0,
+  down:0,shield:120,kills:0,deaths:0,slide:0,duck:false,floor:true,pad:0,
+  last:0,seq:0,regen:0,grace:0,queued:0,slideLock:0,tool:0,cool:0,dash:0,
+  spring:false,springBank:0,landSlide:false,tersla:0,terslaKills:0,terslaRefreshed:false,slow:0,slowPct:0,weakSlow:0
+}}
+export const handling=[
+  // Aim ticks, rise, sway, aimed spread, rise cap, recovery delay,
+  // remaining kick per recovery tick, tactical reload ticks.
+  [7, .011, .0017,.18,.033,4,.64,65],
+  [10,.0065,.0022,.14,.066,8,.79,102],
+  [7, .0046,.0032,.24,.052,6,.74,84],
+  [9, .031, .003, .81,.046,9,.75,123],
+  [11,.017, .0014,.09,.033,4,.62,100],
+  [14,.035, .002, 0,  .048,9,.76,139],
+  [9, .019, .0008,0,  .031,5,.70,63],
+  [14,.0082,.003, .18,.079,9,.81,184],
+  [17,.044, .0012,.03,.052,9,.78,128],
+  [9, .028, .0024,.16,.040,7,.66,96],
+  [9, .0071,.0015,.12,.042,5,.66,92]
+];
+export function aimStep(p,k){
+  const h=handling[p.gun];
+  const goal=(k&K.AIM)&&!p.load&&p.car<0?1:0;
+  p.ads=clamp(p.ads+(goal?1:-1.4)/h[0],0,1);
+  if(p.ads>.99999)p.ads=1;
+  p.rest=Math.min(120,p.rest+1);
+  // Quick recovery after a pause, including on the slow repeaters. Keeping
+  // recovery independent of animation time also keeps the two views aligned.
+  const recovery=p.rest>h[5]||p.load;
+  p.climb*=recovery?h[6]:.986;
+  p.sway*=recovery?h[6]*.92:.975;
+  if(p.rest>h[5]+8||p.load)p.chain=0;
+  if(p.climb<.00001)p.climb=0;
+  if(Math.abs(p.sway)<.00001)p.sway=0;
+}
+export function kick(p){
+  const [,v,h,,cap]=handling[p.gun];
+  p.rest=0;p.chain++;
+  // One predictable pattern per profile. The view follows these exact
+  // offsets. A separate cosmetic animation must never steer the server ray.
+  const phase=p.chain*(.67+.045*(p.gun%5));
+  const lift=1-(p.gun===7?.52:.29)*clamp((p.chain-3)/10,0,1);
+  const brace=(1-.17*p.ads)*(p.duck&&!p.slide?.91:1);
+  p.climb=Math.min(cap,p.climb+v*lift*brace);
+  p.sway+=h*brace*(p.chain===1?.35:1)*(.76*Math.sin(phase+.4)+.24*Math.sin(phase*.42));
+}
+export function cone(p){
+  const move=clamp(Math.hypot(p.vx,p.vz)/SPRINT,0,1),g=gear[p.gun];
+  const aim=p.ads*p.ads*(3-2*p.ads);
+  const stable=1-aim*(1-handling[p.gun][3]);
+  // A settled, fully aimed first round always travels through the reticle.
+  // Scatter retains its pattern and has its own centred pellet.
+  if(aim===1&&!p.chain&&p.floor&&!p.slide&&move<.15&&g[7]===1)return 0;
+  const bloom=Math.min(1,p.chain/10)*.47;
+  const instability=(move*.44+bloom)*(1-aim*.64)+(p.floor?0:.74)+(p.slide?.32:0);
+  return g[6]*stable*(1+instability)*(p.duck&&!p.slide?.88:1);
+}
+export function cancelReload(p){
+  p.load=p.loadSpan=p.shell=p.shellSpan=0;
+  p.reloadQueued=false;
+}
+function beginReload(p,g){
+  cancelReload(p);
+  p.burst=p.trigger=0;
+  const tactical=handling[p.gun][7];
+  if(p.gun===6){
+    // Empty: 102 + 57 + 42 + 42 + 42. Partial: 63 + 42 per extra round.
+    p.shell=p.shellSpan=p.ammo?tactical:102;
+    p.loadSpan=p.ammo?tactical+42*(g[2]-p.ammo-1):g[4]
+  }else p.loadSpan=p.ammo?tactical:g[4];
+  p.load=p.loadSpan
+}
+function advanceReload(p,g){
+  if(!p.load)return;
+  p.load--;
+  if(p.gun===6){
+    if(!--p.shell){
+      p.ammo++;
+      if(p.load)p.shell=p.shellSpan=p.shellSpan===102?57:42
+    }
+  }else if(!p.load)p.ammo=g[2];
+  if(!p.load)cancelReload(p)
+}
+function resetHandling(p){
+  cancelReload(p);
+  p.preparing=p.underhand=false;
+  p.burst=p.trigger=p.climb=p.sway=p.ads=p.chain=p.rest=0
+}
+// A swap cancels a reload without granting ammo. Each slot retains its own
+// remaining cadence so repeatedly switching cannot bypass a long cooldown.
+export function equip(p,gun,refill=false){
+  let cd=p.cd,ammo=p.ammo;
+  if(gun!==p.gun){
+    const inReserve=gun===p.second;
+    cd=inReserve?p.spareCd:0;
+    ammo=inReserve?p.spare:gear[gun][2];
+    p.second=p.gun;p.spare=p.ammo;p.spareCd=Math.max(0,p.cd);
+  }
+  resetHandling(p);
+  p.gun=gun;p.ammo=refill?gear[gun][2]:ammo;p.cd=Math.max(cd,10)
+}
+function throwStep(p,k,pressed,onThrow){
+  // A cancelled hold cannot restart until the player presses G again.
+  if(pressed&(K.SWAP|K.USE)){
+    const cancel=p.preparing;
+    p.preparing=p.underhand=false;
+    return cancel
+  }
+  if((pressed&K.GRENADE)&&p.grenades>0){
+    p.preparing=true;p.trigger=p.burst=0;cancelReload(p)
+  }
+  if(!p.preparing)return false;
+  aimStep(p,k&~K.AIM);
+  if(k&K.GRENADE)p.underhand=!!(k&K.AIM);
+  else{
+    // The release packet may clear both buttons, so keep the last held mode.
+    const underhand=p.underhand;
+    p.preparing=p.underhand=false;
+    if(p.grenades>0){p.grenades--;p.shield=0;onThrow?.(p,underhand)}
+  }
+  return true
+}
+// Called once per simulated tick after motion. Pass the rising edges captured
+// before motion updates p.last. The optional callback observes the exact aim
+// at trigger time before the new kick. Only the server resolves actual hits.
+export function combatStep(p,k,pressed,resolveShot,onThrow){
+  if(p.down){p.preparing=p.underhand=false;return false}
+  p.cd=p.cd>0?p.cd-1:0;
+  p.spareCd=Math.max(0,p.spareCd-1);
+  if(p.car>=0){resetHandling(p);return false}
+  if(k&K.CANCEL){p.preparing=p.underhand=false;p.trigger=p.burst=0;return false}
+  if(pressed&K.SWAP&&p.second>=0&&!(pressed&K.USE)){
+    equip(p,p.second);
+    return false
+  }
+  if(throwStep(p,k,pressed,onThrow))return false;
+  const g=gear[p.gun],tap=p.gun===6;
+  advanceReload(p,g);
+  if(pressed&K.FIRE){
+    p.trigger=tap?9:6;
+    p.reloadQueued=false
+  }else if(p.trigger)p.trigger--;
+  // Interrupt after crediting any shell inserted this tick. A short tap
+  // just before the first shell arrives is buffered through the insertion.
+  if(p.load&&p.ammo&&p.trigger)cancelReload(p);
+  if(pressed&K.LOAD&&!(pressed&K.FIRE)&&p.ammo<g[2]&&!p.load)p.reloadQueued=true;
+  if(!p.load&&(!p.ammo||(p.reloadQueued&&!p.burst)))beginReload(p,g);
+  aimStep(p,k);
+  if(p.load||p.cd>.00001||!((!tap&&(k&K.FIRE))||p.trigger||p.burst))return false;
+  p.trigger=0;p.shield=0;p.ammo--;p.fired++;
+  // Carry the fractional remainder from the previous shot. Rounding each
+  // interval independently slows high-cadence profiles on a 60 Hz server.
+  p.cd+=g[3];
+  if(p.gun===10){
+    p.burst=p.burst?p.burst-1:Math.min(p.ammo,2);
+    if(!p.burst)p.cd=15;
+  }
+  resolveShot?.(p);
+  kick(p);
+  if(tap&&!p.ammo&&!p.down)beginReload(p,g);
+  return true
+}
+export function look(a,p){return [Math.sin(a)*Math.cos(p),Math.sin(p),-Math.cos(a)*Math.cos(p)]}
+export const height=p=>p.duck?1.12:1.82;
+export const eye=p=>p.y+(p.duck?.94:EYE);
+export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+// Normalised direction. Body is a vertical capsule. A smaller sphere covers
+// the head, so the empty corners of the movement bounds cannot score a crit.
+export function playerRay(p,o,d,limit,rider=false){
+  const x=o[0]-p.x,z=o[2]-p.z;
+  if(Math.abs(x)>limit+.4||Math.abs(z)>limit+.4)return null;
+  const base=rider?.72:p.y,top=base+(rider?1.38:height(p));
+  const radius=.345,lo=base+radius,hi=top-.27-radius;
+  const radial=x*x+z*z,projection=x*d[0]+z*d[2];
+  function ball(y,r){
+    const dy=o[1]-y,offset=radial+dy*dy-r*r,b=projection+dy*d[1];
+    if(offset<=0)return 0;
+    const disc=b*b-offset;
+    return b<0&&disc>=0?-b-Math.sqrt(disc):Infinity
+  }
+  let body=Math.min(ball(lo,radius),ball(hi,radius));
+  const a=d[0]*d[0]+d[2]*d[2],c=radial-radius*radius;
+  const disc=projection*projection-a*c;
+  if(c<=0&&o[1]>=lo&&o[1]<=hi)body=0;
+  else if(disc>=0&&a>1e-9){
+    const t=(-projection-Math.sqrt(disc))/a;
+    const y=o[1]+d[1]*t;
+    if(t>=0&&y>=lo&&y<=hi)body=Math.min(body,t)
+  }
+  const head=ball(top-.19,.19),t=Math.min(body,head);
+  return t<limit?{t,crit:head<body}:null
+}
+// Use the same volumes as playerRay. The closest body point can be a foot
+// on the ground, a torso on an elevated ledge or the top of the head.
+export function playerProximity(p,o,rider=false){
+  const base=rider?.72:p.y,top=base+(rider?1.38:height(p));
+  const torso=clamp(o[1],base+.345,top-.27-.345),head=top-.19;
+  const dx=o[0]-p.x,dz=o[2]-p.z;
+  const bodyGap=Math.hypot(dx,o[1]-torso,dz)-.345,headGap=Math.hypot(dx,o[1]-head,dz)-.19;
+  return headGap<bodyGap?{point:[p.x,head,p.z],radius:.19,distance:Math.max(0,headGap)}
+    :{point:[p.x,torso,p.z],radius:.345,distance:Math.max(0,bodyGap)}
+}
+export function cometSplash(distance){
+  if(distance>3+1e-8)return 0;
+  return Math.round(79-68*clamp((distance-.5)/2.5,0,1))
+}
+const inside=(s,x,z,r)=>x+r>s.l&&x-r<s.r&&z+r>s.t&&z-r<s.f;
+export function clear(world,x,z,r,y=0,h=1.8){
+  if(Math.abs(x)>HALF_X-r||Math.abs(z)>HALF_Z-r)return false;
+  for(let s of world.near(x,z,r))if(inside(s,x,z,r)&&s.h>y+.01&&s.b<y+h)return false;
+  return true
+}
+export function segment(o,d,box,max){
+  let a=0,b=max;
+  for(let i=0;i<3;i++){
+    if(Math.abs(d[i])<1e-8){if(o[i]<box[i]||o[i]>box[i+3])return max;continue}
+    let l=(box[i]-o[i])/d[i],r=(box[i+3]-o[i])/d[i];
+    a=Math.max(a,Math.min(l,r));b=Math.min(b,Math.max(l,r));if(a>b)return max;
+  }
+  return a
+}
+export function sceneRay(world,o,d,max){
+  let limit=d[1]<0?Math.min(max,-o[1]/d[1]):max;
+  for(let t=0;t<limit+5;t+=10){
+    for(let b of world.near(o[0]+t*d[0],o[2]+t*d[2],5.1))
+      limit=segment(o,d,[b.l,b.b,b.t,b.r,b.h,b.f],limit)
+  }
+  return limit
+}
+export function carSize(c){
+  const m=fleet[c.t],s=Math.abs(Math.sin(c.a)),q=Math.abs(Math.cos(c.a));
+  return [(q*m[5]+s*m[6])*.5,collisionHeight(c.t),(q*m[6]+s*m[5])*.5]
+}
+export function carRay(c,o,d,max){
+  const m=fleet[c.t],s=Math.sin(c.a),q=Math.cos(c.a),x=o[0]-c.x,z=o[2]-c.z;
+  return segment([x*q+z*s,o[1],z*q-x*s],[d[0]*q+d[2]*s,d[1],d[2]*q-d[0]*s],[-m[5]/2,0,-m[6]/2,m[5]/2,collisionHeight(c.t),m[6]/2],max)
+}
+// Shared between the authority and the aiming guide. Optional rewind data
+// is only supplied by the server for instant shots.
+export function traceShot(w,people,cars,o,d,range,id,poses){
+  let t=sceneRay(w,o,d,range),target=null,car=null,crit=false;
+  for(const p of people)if(p.id!==id&&!p.down){
+    const rider=p.car>=0;
+    if(rider&&!isBike(cars[p.car].t))continue;
+    const old=poses?.get(p.id);
+    const pose=old&&old.deaths===p.deaths&&old.car===p.car?old:p;
+    const hit=playerRay(pose,o,d,t,rider);
+    if(hit){t=hit.t;crit=hit.crit;target=p}
+  }
+  for(const c of cars)if(!c.down&&Math.abs(c.x-o[0])<=t+3&&Math.abs(c.z-o[2])<=t+3){
+    const u=carRay(c,o,d,t);if(u<t){t=u;target=null;car=c;crit=false}
+  }
+  const surface=car?'vehicle':target?(target.shield?'shield':'player'):t<range?'world':'miss';
+  return {t,target,car,crit,surface}
+}
+export function advanceComet(w,people,cars,shot){
+  const {o,v,owner}=shot;
+  v[1]-=COMET_GRAVITY*DT;
+  const speed=Math.hypot(...v);
+  if(!speed)return null;
+  const distance=speed*DT,d=v.map(n=>n/speed);
+  const hit=traceShot(w,people,cars,o,d,distance+1e-7,owner);
+  shot.o=o.map((x,i)=>x+d[i]*Math.min(hit.t,distance));
+  return hit.surface==='miss'?null:hit
+}
+export function predictComet(p,w,cars,people,maxTicks=150){
+  const shot={o:[p.x,eye(p),p.z],v:look(p.a+p.sway,p.p+p.climb).map(n=>n*COMET_SPEED),owner:p.id};
+  const points=[shot.o],runners=Array.isArray(people)?people:[...people.values()];
+  for(let ticks=1;ticks<=maxTicks;ticks++){
+    const hit=advanceComet(w,runners,cars,shot);
+    points.push(shot.o);
+    if(hit)return {points,impact:shot.o,surface:hit.surface,ticks}
+  }
+  return {points,impact:null,surface:'miss',ticks:points.length-1}
+}
+// Clip an explosion origin to the shell. A ray which already terminates on
+// the shell keeps its exact contact point, including the height of roof hits.
+export function carSurface(c,o){
+  const m=fleet[c.t],q=Math.cos(c.a),s=Math.sin(c.a),w=m[5]/2,l=m[6]/2;
+  const x=o?o[0]-c.x:s*l,z=o?o[2]-c.z:-q*l;
+  const side=(x*q+z*s)/w,front=(x*s-z*q)/l;
+  const zone=Math.abs(side)>Math.abs(front)?(side>0?3:2):(front<0?1:0);
+  const scale=Math.max(1,Math.abs(side),Math.abs(front));
+  return {zone,o:[c.x+x/scale,clamp(o?.[1]??.65,0,collisionHeight(c.t)),c.z+z/scale]}
+}
+export function impactPoint(c,nx,nz){
+  const m=fleet[c.t],q=Math.cos(c.a),s=Math.sin(c.a);
+  const side=q*nx+s*nz,front=s*nx-q*nz,k=.5/Math.max(Math.abs(side),Math.abs(front));
+  return [c.x+k*(q*side*m[5]+s*front*m[6]),collisionHeight(c.t)*.42,c.z+k*(s*side*m[5]-q*front*m[6])]
+}
+// Test the four separating axes of two horizontal rectangles. Use the
+// shallowest contact normal instead of treating every touch as a head-on hit.
+function overlap(q,s,w,l,dx,dz,bq,bs,bw,bl,other){
+  let depth=Infinity,nx=0,nz=0;
+  function axis(x,z){
+    const gap=x*dx+z*dz;
+    const a=w*Math.abs(x*q+z*s)+l*Math.abs(x*s-z*q);
+    const b=bw*Math.abs(x*bq+z*bs)+bl*Math.abs(x*bs-z*bq);
+    const d=a+b-Math.abs(gap);
+    if(d<=0)return false;
+    if(d<depth){depth=d;nx=gap<0?-x:x;nz=gap<0?-z:z}
+    return true
+  }
+  if(axis(q,s)&&axis(s,-q)&&axis(bq,bs)&&axis(bs,-bq))return {nx,nz,other}
+}
+function obstruction(c,x,z,w,cars,q,s){
+  const m=fleet[c.t],r=m[5]/2,l=m[6]/2;
+  const rx=Math.abs(q)*r+Math.abs(s)*l,rz=Math.abs(s)*r+Math.abs(q)*l;
+  for(const b of w.near(x,z,4)){
+    if(b.b>=collisionHeight(c.t)||b.h<=.32||x+rx<=b.l||x-rx>=b.r||z+rz<=b.t||z-rz>=b.f)continue;
+    const hit=overlap(q,s,r,l,(b.l+b.r)/2-x,(b.t+b.f)/2-z,1,0,(b.r-b.l)/2,(b.f-b.t)/2,null);
+    if(hit)return hit
+  }
+  for(const v of cars)if(v.id!==c.id&&!v.down&&Math.abs(v.x-x)<6&&Math.abs(v.z-z)<6){
+    const other=fleet[v.t];
+    const hit=overlap(q,s,r,l,v.x-x,v.z-z,Math.cos(v.a),Math.sin(v.a),other[5]/2,other[6]/2,v);
+    if(hit)return hit
+  }
+}
+export function deflect(c,x,z){
+  const q=Math.cos(c.a),s=Math.sin(c.a);
+  c.s+=x*s-z*q;
+  if(c.auto){
+    // Traffic stays in its lane. A hit can brake it without steering the
+    // controller onto a sidewalk or reversing the scripted route.
+    c.s=clamp(c.s,0,c.auto);c.braking=1
+  }else c.drift+=x*q+z*s
+}
+// Prediction can update its own car, never the other driver's velocity,
+// damage or score. Return contact details to the host for the second body.
+export function advanceCar(c,w,cars,prev=c.a){
+  const q=Math.cos(c.a),s=Math.sin(c.a),vx=s*c.s+q*c.drift,vz=-q*c.s+s*c.drift;
+  const steps=Math.max(1,Math.ceil(Math.hypot(vx,vz)*DT/.48));
+  for(let i=0;i<steps;i++){
+    const x=c.x+vx*DT/steps,z=c.z+vz*DT/steps;
+    const contact=obstruction(c,x,z,w,cars,q,s);
+    if(contact){
+      const {nx,nz,other}=contact;
+      let speed=vx*nx+vz*nz;
+      if(other){
+        const bq=Math.cos(other.a),bs=Math.sin(other.a);
+        speed-=other.s*(nx*bs-nz*bq)+other.drift*(nx*bq+nz*bs)
+      }
+      if(speed>0){
+        c.a=prev;c.crash=speed;
+        const mobile=other&&(other.driver||other.auto);
+        const fraction=mobile?fleet[other.t][8]/(fleet[other.t][8]+fleet[c.t][8]):1;
+        const impulse=1.18*speed;
+        deflect(c,-nx*impulse*fraction,-nz*impulse*fraction);
+        return {...contact,speed,transfer:impulse*(1-fraction)}
+      }
+    }
+    c.x=x;c.z=z
+  }
+}
+function drive(p,c,k,w,cars){
+  const spec=fleet[c.t],throttle=!!(k&1)-!!(k&2),steer=!!(k&8)-!!(k&4),brake=!!(k&32);
+  const speed=Math.abs(c.s),power=motorPower(c);
+  const steering=1-(1-power)*.27-((c.dmg?.[2]||0)+(c.dmg?.[3]||0))*.00065;
+  const traction=(brake?.055:.18)*steering;
+  c.crash=0;c.braking+=((brake||throttle*c.s<0?1:throttle?-.36:0)-c.braking)*.12;
+  c.s+=throttle*DT*(throttle*c.s<0?29:spec[3]*power)*(brake?.45:1);
+  c.s*=brake?.974:throttle?.999:.983;
+  if(power<1&&c.s>spec[2]*(.35+.65*power))c.s*=.987;
+  c.s=clamp(c.s,-13,spec[2]);
+  c.lean+=(steer*clamp(speed*.12,0,1)-c.lean)*.15;
+  const delta=spec[4]*steering*c.lean*DT*Math.sign(c.s)*(brake?1.52:1)/(1+speed*.023);
+  const prev=c.a;c.a=wrap(c.a+delta);
+  c.drift=(c.drift-delta*c.s)*(1-traction);
+  const impact=advanceCar(c,w,cars,prev);
+  const q=Math.cos(c.a),s=Math.sin(c.a);
+  p.x=c.x;p.z=c.z;p.y=0;p.vx=s*c.s+q*c.drift;p.vz=-q*c.s+s*c.drift;p.vy=0;
+  return impact
+}
+// Change actual horizontal velocity once on each strength transition. A
+// refreshed effect keeps the existing speed, and never touches gravity.
+function setSlow(p,percent){
+  if(p.slowPct===percent)return;
+  if(p.car<0){
+    const scale=(100-percent)/(100-(p.slowPct||0));
+    p.vx*=scale;p.vz*=scale
+  }
+  p.slowPct=percent
+}
+export function applySlow(p,amplified){
+  if(!amplified&&p.slowPct===50&&p.slow){
+    // A new ordinary hit can outlast the strong effect. Only the remaining
+    // part of its own three seconds applies after the strong effect ends.
+    p.weakSlow=180;return
+  }
+  p.slow=amplified?300:180;p.weakSlow=0;
+  setSlow(p,amplified?50:35)
+}
+function finishSlowTick(p){
+  if(p.weakSlow)p.weakSlow--;
+  if(p.slow&&!--p.slow){
+    p.slow=p.weakSlow||0;p.weakSlow=0;
+    setSlow(p,p.slow?35:0)
+  }
+}
+function springboard(p,speed,pace){
+  // Preserve the direction the player is actually moving, including a
+  // sideways slide. Speed beyond a sprint earns a small, capped range bonus
+  // so a midair refresh cannot stack unbounded horizontal speed.
+  const entering=speed/pace*(p.slide===39?1.4:1);
+  const launch=3.6*Math.min(entering,SPRINT)+clamp((entering-SPRINT)*1.08,0,2.9);
+  const factor=speed>.0001?launch*pace/speed:0;
+  p.vx*=factor;p.vz*=factor;p.vy=18.6;
+  p.spring=true;p.floor=false;
+  // A stored launch is spent first. Only the regular charge recharges
+  // over time. The host and predicting client spend them in the same order.
+  if(p.springBank)p.springBank=0;
+  else p.cool=SPRING_COOLDOWN;
+  p.slide=p.queued=p.grace=0;p.landSlide=false
+}
+export function motion(p,input,w,cars,onSpring,onTersla){
+  const {k,a,p:tilt}=input,pressed=k&~p.last;p.last=k;p.a=a;p.p=tilt;
+  if(p.down)return;
+  if(p.tersla&&!--p.tersla){p.terslaKills=0;p.terslaRefreshed=false}
+  if(p.car>=0){
+    if((p.tool===3||p.tool===4)&&p.cool)p.cool--;
+    finishSlowTick(p);
+    return drive(p,cars[p.car],k,w,cars)
+  }
+  const pace=1-(p.slowPct||0)/100;
+  const dx=!!(k&8)-!!(k&4),dz=!!(k&1)-!!(k&2),speed=Math.hypot(p.vx,p.vz);
+  if(p.slideLock)p.slideLock--;
+  if(p.floor)p.grace=6;else if(p.grace)p.grace--;
+  if(pressed&K.JUMP)p.queued=8;else if(p.queued)p.queued--;
+  // Springboard lets a player hold slide through the end of a running jump.
+  // Landing uses the existing slide impulse and cooldown.
+  if(p.tool===3&&!p.floor&&(pressed&K.DUCK))p.landSlide=true;
+  if(p.floor){
+    if(((pressed&K.DUCK)||(p.landSlide&&(k&K.DUCK)))&&speed>5.5*pace&&!p.slideLock){
+      p.slide=40;p.slideLock=57
+    }
+    p.landSlide=false
+  }
+  if(p.slide)p.slide--;
+  p.duck=!!(k&K.DUCK)||p.slide>0;
+  const fast=k&K.RUN&&dz>0&&!(k&K.FIRE),cap=pace*(p.duck?2.55:k&K.AIM?3.45:fast?SPRINT:dz<0?3.7:dz===0?4.2:5.1);
+  const n=cap/Math.max(1,Math.hypot(dx,dz)),s=Math.sin(a),c=Math.cos(a);
+  const tx=(dz*s+dx*c)*n,tz=(dx*s-dz*c)*n;
+  if(p.cool)p.cool--;
+  const activate=(pressed&K.SPECIAL)&&!p.cool;
+  if(activate&&p.tool===4){
+    p.tersla=TERSLA_ACTIVE;p.cool=TERSLA_COOLDOWN;
+    p.terslaKills=0;p.terslaRefreshed=false;
+    onTersla?.(p)
+  }
+  if(activate&&p.tool<2){
+    if(!p.tool){const v=21*pace/(Math.hypot(tx,tz)||1);p.dash=11;p.vx=dx||dz?tx*v:21*pace*s;p.vz=dx||dz?tz*v:-21*pace*c;p.cool=300}
+    else{p.vy=17.5;p.floor=false;p.grace=0;p.cool=480}
+    p.slide=0;
+  }
+  if(activate&&p.tool===3){
+    springboard(p,speed,pace);
+    onSpring?.(p)
+  }
+  else if(p.spring){
+    // Bank the existing velocity with lateral input. Repeated A/D taps can
+    // change the line of flight, but they never build extra launch speed.
+    const coast=speed*.998;
+    if(dx||dz){
+      const want=Math.atan2(tx,-tz),angle=Math.atan2(p.vx,-p.vz);
+      const diff=wrap(want-angle),rate=(dx?2.64:1.52)*DT;
+      const next=angle+clamp(diff,-rate,rate);
+      if(speed<SPRINT*pace||Math.abs(diff)>Math.PI-.09){
+        // Light acceleration from rest. Reversing opposes current momentum
+        // instead of choosing an arbitrary left or right semicircle.
+        const strength=speed<SPRINT*pace?.036:.079;
+        const thrust=SPRINT*pace*strength/Math.max(.001,Math.hypot(tx,tz));
+        p.vx=p.vx*(1-strength)+tx*thrust;
+        p.vz=p.vz*(1-strength)+tz*thrust
+      }else{
+        p.vx=Math.sin(next)*coast;p.vz=-Math.cos(next)*coast
+      }
+    }else{
+      p.vx*=.998;p.vz*=.998
+    }
+  }
+  else if(p.dash){if(!--p.dash){p.vx*=.43;p.vz*=.43}}
+  else if(p.slide){p.vx=p.vx*.986+tx*.017;p.vz=p.vz*.986+tz*.017;if(p.slide===39){p.vx*=1.4;p.vz*=1.4}}
+  else{
+    const f=p.floor?.26:dx||dz?.032:.002;
+    p.vx+=(tx-p.vx)*f;p.vz+=(tz-p.vz)*f;
+    if(!p.floor&&speed>cap&&tx*p.vx+tz*p.vz>0){
+      const keep=speed*.996/Math.max(.001,Math.hypot(p.vx,p.vz));
+      p.vx*=keep;p.vz*=keep
+    }
+  }
+  if(p.grace&&p.queued){p.vy=8.3;p.floor=false;p.slide=0;p.queued=p.grace=0;p.duck=false}
+  if(p.pad)p.pad--;
+  if(!p.pad&&p.floor)for(let [x,z,y] of w.pads)if(Math.abs(p.x-x)<1.8&&Math.abs(p.z-z)<1.8&&Math.abs(p.y-y)<.55){p.vy=21;p.pad=70;p.floor=false;break}
+  let carBlocks=[];
+  for(let car of cars)if(!car.down&&Math.abs(car.x-p.x)<5&&Math.abs(car.z-p.z)<5){
+    let [r,h,t]=carSize(car);carBlocks.push({l:car.x-r,r:car.x+r,t:car.z-t,f:car.z+t,h,b:0})
+  }
+  const local=[...w.near(p.x,p.z,1),...carBlocks];
+  for(let axis of ['x','z']){
+    let v='v'+axis;
+    p[axis]+=p[v]*DT;
+    for(let b of local){
+      if(!inside(b,p.x,p.z,R)||p.y>=b.h-.001||p.y+height(p)<=b.b)continue;
+      if((b.h-p.y<.46||((k&32)&&b.h-p.y<1.54&&p.vy>0))&&clear(w,p.x,p.z,R,b.h,1.82)){
+        p.y=b.h;p.vy=0;continue
+      }
+      let lo=axis==='x'?b.l:b.t,hi=axis==='x'?b.r:b.f;
+      p[axis]=p[axis]<(lo+hi)/2?lo-R:hi+R;p[v]=0;p.slide=0;
+    }
+  }
+  p.x=clamp(p.x,1-HALF_X,HALF_X-1);p.z=clamp(p.z,1-HALF_Z,HALF_Z-1);
+  const old=p.y;p.vy-=23*DT;p.y+=p.vy*DT;p.floor=false;
+  let floor=0;
+  for(let b of local)if(inside(b,p.x,p.z,R)){
+    if(old>=b.h-.005)floor=Math.max(floor,b.h);
+    if(old+height(p)<=b.b&&p.y+height(p)>b.b){p.y=b.b-height(p);p.vy=0}
+  }
+  if(p.y<=floor){
+    p.y=floor;p.vy=0;p.floor=true;
+    if(p.spring){
+      const settle=SPRINT*pace/Math.max(SPRINT*pace,Math.hypot(p.vx,p.vz));
+      p.vx*=settle;p.vz*=settle;p.spring=false
+    }
+  }
+  finishSlowTick(p)
+}
+export function interactable(p,w,cars,unavailable){
+  if(p.car>=0)return ['exit',p.car];
+  let best=5.3,found=null;
+  for(let c of cars)if(!c.down&&!c.driver){
+    let d=dist(c,p);if(d<best&&d<(c.auto?5.3:3.7)&&p.y<2.7){best=d;found=['drive',c.id]}
+  }
+  for(let i=0;i<w.items.length;i++){
+    if(unavailable[i])continue;
+    let [x,z,y]=w.items[i],d=Math.hypot(p.x-x,p.z-z,p.y-y);
+    if(d<Math.min(best,2.75)){best=d;found=['grab',i]}
+  }
+  return found
+}
+

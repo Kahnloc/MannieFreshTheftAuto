@@ -1,0 +1,106 @@
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 06
+=======================================================================
+
+Extract the whole folder before you start. Leave the console window open.
+Use a fresh launcher for this build. An older match will keep its old rules.
+
+Host online.cmd             Invite friends over the internet.
+Host online with bots.cmd   Invite friends and add six bots.
+Practice.cmd                Play solo with six bots on this PC.
+Host.cmd                    LAN only, without bots.
+Host with bots.cmd          LAN only, with six bots.
+
+For internet play, keep the Windows PC and console running. The first
+online start downloads the verified Cloudflare helper from GitHub (56 MB).
+Choose COPY INVITE LINK in the PC lobby or copy the full Friend link from
+the console. Include everything after #. Share only with trusted players.
+You can leave the PC at the lobby and play from a phone. Friends just open
+the link in Chrome or Safari. The Play here link only works on the host.
+Ctrl+C in the console ends the match. A new launch creates a new link.
+
+The game opens in a separate Chrome window when Chrome is installed.
+Press F11 for full screen. If Chrome is unavailable, the launcher tries Edge
+and then your default browser. You can also copy the Play here address.
+
+Use the top-right arrows in the lobby to preview the Ferrari 348 TB,
+Mercedes-Benz 190 E Evo II, Ducati 748 and Aprilia SXV 550. These are
+the same vehicles parked at Sol Plaza. The preview does not change
+your starting position. Walk beside a vehicle and press E to drive.
+
+Look for the new sidewalk cafes, brick shopfronts and window reflections.
+The beach beyond the seawall is scenery.
+
+Bots have different reaction times and aiming habits. Sidestep or break
+their line of sight to make them lose track of you.
+
+Vehicles take about a third of the previous combat damage. Only the hardest
+impact in a 0.75-second pileup counts, capped at 15% of maximum durability.
+Fire starts at 10% durability. Press E to get out before the timer expires.
+Further hits can destroy it sooner. Motorcycle riders remain exposed.
+
+First player at Sol Plaza
+  Ahead left    Mercedes-Benz 190 E Evo II    Ahead right   Ferrari 348 TB
+  Left          Aprilia SXV 550               Right         Ducati 748
+Approach and press E to drive. These are custom versions using open models.
+They also appear in moving traffic. Another player can get to them first.
+
+Press E at the opening crosswalk to try Comet. Hold right mouse for the
+impact preview. Click once per shot. R loads a round at a time, up to five.
+
+G throws a hand grenade. Hold G to preview its first bounce. Hold right
+mouse too for a short toss. Release G to throw or Q to cancel. The timer
+starts on release and lasts 2.5 seconds. Three per life, no cooldown.
+
+The starting Tempest is HITSCAN. The server resolves each shot instantly.
+Sunburst and Comet are PROJECTILE pickups. Watch the trail and flight count.
+The HUD shows damage, protection and vehicle hits. Click to cancel a partial
+reload if rounds remain. Practice bots fight everyone, including each other.
+
+Springboard recharges in 7 seconds or immediately after any enemy KO.
+A KO while airborne also stores one extra launch, even during a normal jump.
+Use F once per launch. Spend the stored charge first and the regular one
+second. The reserve lasts until you use it or are eliminated.
+
+Tersla Bullets charges your shots for 5 seconds. Two enemy KOs while charged
+refresh the active duration once. The 15-second cooldown starts on activation.
+
+Press H in the lobby or Esc in the match for graphics settings. High is the
+default. Choose Ultra for more resolution or Performance for a lighter load.
+
+You can copy the invite again from the pause menu. Online play uses a
+temporary Cloudflare Quick Tunnel. A VPN is unnecessary. For trusted
+local networks, the LAN launchers use TCP 7777 or another available port.
+
+ON A PHONE
+Use landscape for a wider view. Select TOUCH in the lobby. First-party
+cookies and WebGL 2 are needed for internet play. Performance graphics
+and a smaller set of textures are loaded by default.
+Drag left half to move and push farther forward to sprint. Drag the right
+half to aim. Hold the large crosshair and drag it to fire while aiming.
+ADS toggles zoom. Hold Frag to preview, release to throw. Skill uses the
+ability you chose. Tap Drive or Take near a vehicle or pickup.
+The top buttons show scores, switch view and open settings. Adjust look
+sensitivity or disable mild aim assist there. The match stays live.
+
+WINDOWS CONTROLS
+  WASD              Move or steer. S brakes and then reverses.
+  Shift             Sprint forward
+  C                 Crouch, or slide while sprinting
+  Space             Jump, vault low obstacles or handbrake a vehicle
+  F                 Activate the special selected in the lobby
+  Mouse             Look
+  Left / right      Fire / aim. Hold right to look around while driving.
+  E                 Take a weapon, commandeer a nearby vehicle or exit
+  G                 Hold for grenade preview, release to throw
+  Q / R             Cancel throw or swap weapons / reload
+  V                 Switch first and third person on foot
+  Tab               Hold for the live leaderboard
+  Esc               Menu, sensitivity, audio, invitation. Match continues.
+
+All builds start with 250 HP, the same movement and two weapons. Red dots
+are opponents, blue dots are vehicles and pale dots are pickups. Glowing
+floor rings mark weapons. Jump pads have three mint bars. Shooting ends
+spawn protection. If you are eliminated, you rejoin after three seconds.
+
+Original prototype. See CREDITS.md for asset and software credits.
+

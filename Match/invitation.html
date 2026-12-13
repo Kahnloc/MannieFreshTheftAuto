@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join Breakline — Port Sol</title>
+<link rel="icon" href="data:,">
+<style>
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#091424;color:#f3f7ff;font:16px/1.5 Arial,sans-serif}
+main{max-width:27em;padding:32px}small{font-size:12px;letter-spacing:.25em;font-weight:bold}
+h1{margin:.25em 0;font:italic 1000 clamp(40px,11vw,78px)/1 Arial,sans-serif;letter-spacing:-.07em}
+span,small{color:#d4ff44}p{color:#dbe5ee}
+</style>
+<main>
+<small>PORT SOL &nbsp; / &nbsp; DEATHMATCH</small>
+<h1>BREAK<span>LINE</span></h1>
+<p id="progress" role="status">Joining your friend's match…</p>
+<noscript>Enable JavaScript to play Breakline.</noscript>
+</main>
+<script type="module">
+const progress=document.getElementById('progress');
+const key=location.hash.slice(1);
+if(!/^[0-9a-f]{32}$/.test(key)){
+  progress.textContent="Open the complete invite from your host, including the part after #.";
+}else if(history.state?.checkingInvite){
+  progress.textContent="Allow cookies for this match, then open your invite again.";
+}else{
+  try{
+    const response=await fetch('/invite',{method:'POST',headers:{Authorization:'Bearer '+key}});
+    if(response.status===204){
+      history.replaceState({checkingInvite:true},'');
+      location.reload();
+    }else progress.textContent="This invite didn't work. Ask your host for the latest link.";
+  }catch{progress.textContent="Couldn't reach the host. Check your connection and reload."}
+}
+</script>
+</html>

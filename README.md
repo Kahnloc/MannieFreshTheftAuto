@@ -1,0 +1,176 @@
+# Breakline — Port Sol
+
+An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
+
+## Playtest 06
+
+Start a new room and check for **PLAYTEST 06**. Use the two arrows in the upper-right of the lobby or the left and right arrow keys to preview the featured vehicles. Enter the match and walk to one of them to drive. The preview does not change your spawn or reserve a vehicle.
+
+The new vehicle models depict an early Ferrari 348 TB, a 1990 Mercedes-Benz 190 E Evolution II and a red 1999 Ducati 748 Biposto. The Ducati has a lower riding pose in the browser. Both geometry levels are exported to the Unreal project. The Ferrari uses an original numeric badge.
+
+Port Sol has new café terraces, three-dimensional projecting signs, panoramic shop windows, scanned brick finishes, lower afternoon sunlight, contact shadows beneath the wheels and reflections made from a capture of the city centre. The reflections use a single fixed panorama with a position adjustment. They do not reproduce changing traffic or every street. Shop interiors and the new outdoor tables are scenery. All gameplay collision and driving parameters are unchanged.
+
+These city features and the lobby preview are browser-specific. The visual regression tools include `node Tests/showcase.cjs` for the four lobby views and `node Tests/vehicles-client.cjs` for wheel spacing and damage checks. With Sharp installed and the credited Poly Haven files available, `node Tools/storefront-art.cjs [folder]` packs the shop maps. With Chrome and Playwright installed, `node Tools/probe.cjs` rebuilds the city reflections. The finished assets are included.
+
+### SXV 550 and Port Sol
+
+The red and black 2008 street version inspired the rebuilt Aprilia. The full model has an approximately 1.491 m wheelbase, a 1.395 m mirror height, a red saddle, new frame and swingarm, V-twin, twin tail outlets, road tyres, wire spokes and wave rotors. The original 1.25 m collision height excludes the mirrors. Traffic and players now use a taller supermoto riding pose in the browser. Vehicle durability, speed, bot behaviour and the game rules are unchanged from 04.2.
+
+The Chrome client adds parallax office interiors, reflections, varied rooflines, shop entrances and awnings, worn street paint, storm drains, a landscaped plaza, palms, mountain ridges and an animated shoreline. The beach beyond the seawall is scenery. High and Ultra add contact shading and highlight diffusion on supported GPUs. The lobby uses a shallow depth of field. The in-match camera keeps the full view in focus.
+
+The native export includes both detail levels of the new motorcycle. The new city rendering and rider fit are browser features. See [credits and modeling references](CREDITS.md).
+
+### Visual checks
+
+With Playwright and Chrome installed, run `node Tests/city-preview.cjs hero ride boulevard gallery high water` for fixed camera views under `.work`. The preview overrides the lobby camera in memory and renders the same scene without the game HUD. Use `node Tests/screen.cjs --settings --actions --pair` to check the live client, all graphics profiles and two players.
+
+### Bot behaviour
+
+The six bots have individual reaction times, aim correction speeds and firing rhythms. They sample visible motion, hesitate before dodging, pause between strafes and sometimes miss a quick change in direction. Their field of view narrows while aiming. An occasional radar check or a nearby shot can give a bot a rough location to investigate. After losing sight they search the last observed position for up to 1.2 seconds and need time to line up a shot when the target reappears. Bots can spot opponents up to 70 metres away and fire the starter within 40 metres.
+
+### Vehicle durability
+
+A 21-point Tempest hit costs the vehicle 7 points. A fresh Aprilia SXV 550 takes 39 of these hits before it starts burning. Riders remain exposed and take normal player damage. A rider can be eliminated while the motorcycle survives.
+
+Impacts at closing speeds of 10 m/s or less cause no collision damage. Only the strongest impact in a 0.75-second pileup counts, up to 15% of maximum durability. Repeated crashes still add up. At 10% remaining, a fire warning gives you up to eight seconds to exit with **E**. Further damage can destroy the vehicle sooner.
+
+### Vehicles at Sol Plaza
+
+The first player starts at the crosswalk. Look slightly ahead on the left for the Mercedes-Benz 190 E Evo II and on the right for the Ferrari 348 TB. The Aprilia SXV 550 is directly left and the Ducati 748 directly right. Walk beside one and press **E**. All four also appear in moving traffic. The open models are custom interpretations. Proportions, handling, paint, trim and collision are tuned for Port Sol. The models approximate the real vehicles.
+
+| Vehicle | In-game feel |
+| --- | --- |
+| Mercedes-Benz 190 E Evo II | Sturdier sedan with progressive acceleration |
+| Ferrari 348 TB | Lower, faster mid-engine coupe with less crash protection |
+| Aprilia SXV 550 | Light supermoto with the quickest turn-in |
+| Ducati 748 | Fastest bike on the straights with more measured steering |
+
+### New abilities
+
+Choose a special in the lobby and press **F** in a match. Everyone keeps 250 HP and the same base movement speed.
+
+| Ability | Effect | Cooldown from activation |
+| --- | --- | --- |
+| Springboard | Launch with your current momentum. Every enemy KO restores the primary charge. An airborne KO also stores one extra launch, including during a regular jump. | 7 seconds |
+| Tersla Bullets | For 5 seconds, direct hits slow the opponent by 35% for 3 seconds. Hit someone during a Springboard flight to slow them by 50% for 5 seconds. Score two enemy eliminations while charged to restore the full five seconds once. | 15 seconds |
+
+For maximum range, sprint with **Shift + W**, jump with **Space**, hold **C** as you land and press **F** during the slide. Expect about 35 metres from a sprint or 39 metres with the combo on flat ground. Press **A** or **D** in flight to bank away from an opponent’s line of sight. Releasing the keys preserves momentum. Steering does not add speed. Each press of **F** spends one launch. The cyan reserve is used before the regular charge. The seven-second cooldown starts when you spend the last charge. The reserve survives landing, ground KOs and vehicle trips. You can hold one extra launch at a time, and lose it on elimination. The original Launch ability is also available.
+
+Press **F** with Tersla Bullets equipped. For five seconds, electric filaments run over the character and arcs follow the limbs. Use **V** to see the full effect. The first-person gloves and a charged motorcycle rider carry the same effect. Other players see it too. The effect ends with the charge or on elimination. The counter beside your health shows progress toward two eliminations. The second one resets the active duration to five seconds. Any credited enemy KO counts while charged. A third or fourth KO will not extend it again. The original 15-second cooldown keeps running from activation.
+
+Tersla affects horizontal movement. It preserves gravity and jump height. Repeat hits refresh the duration without multiplying the effect. The stronger penalty takes priority when both are active. Travelling projectiles retain the charge they had when fired. Splash damage alone does not apply the slow. The HUD displays the timers for the shooter and affected player.
+
+### Combat and graphics
+
+The opening **Comet** pickup is within reach of the first player's crosswalk spawn. Press **E**, hold **right mouse** for the impact preview and click once per shot. Its five rounds travel in an arc and explode on contact. A direct hit deals 105 once, with no extra splash to that target. Nearby splash falls from 79 at 0.5 m to 11 at 3 m and respects cover. Reload one round at a time with **R**. Click to interrupt once a round is ready. All eleven profiles have individual movement spread, firing feedback and recovery.
+
+**Hand grenades** are separate from your weapons and special ability. Each life starts with three charges, with no cooldown. Tap **G** to throw, or hold **G** to preview the first bounce. Hold **right mouse** as well for a short toss. Release **G** to throw or press **Q** to cancel. The 2.5-second timer starts on release. The blast deals up to 165 inside 2.75 m and fades to zero by 5.5 m. Cover blocks it. You can hurt yourself. Respawning restores three charges.
+
+The starting **Tempest is hitscan**. An instant trace and surface effects show each resolved shot. The two travelling profiles are Sunburst and Comet, which have visible trails and an in-flight indicator. The lower right of the HUD identifies the current mode and delivery. The sight shows the central aim direction. Spread still applies when moving, firing a sustained sequence or firing from the hip.
+
+The browser responds to fire locally, then uses the host's results for damage, hit indicators, impacts and eliminations. Hitscan can check up to 150 ms of previous player poses to account for network delay. Hits against the same target in a short sequence accumulate into one number. Reloads can be interrupted with a fresh click if rounds remain. Swap and reload states stay synchronized, and switching weapons preserves their separate cooldowns.
+
+All competitors use the same health and movement values. Practice bots choose between human and AI opponents, use cover and pickups, flank, evade traffic and use their abilities. They fight on foot. Civilian vehicles drive separately.
+
+The browser uses HDR lighting, reflections, physical surface maps, 32 photographed facades, grates, street signs and directional building shadows. Twelve sampled clips drive player movement, jump and landing poses, flinches and elimination falls. Clothing, equipment and close vehicles use extra surface detail. Graphics defaults to High. Ultra raises the rendering resolution limit, shadow resolution and scenery distance. Performance lowers these for slower systems. Use **H** in the lobby or **Esc** during play. Visual quality varies by asset. Some traffic and scenery use simplified generated models, and buildings remain procedural.
+
+## Play now
+
+1. Extract the entire Windows playtest ZIP on one Windows PC. For an internet game, open [Host online.cmd](Match/Host%20online.cmd) or [Host online with bots.cmd](Match/Host%20online%20with%20bots.cmd) inside Match. The latter adds six bots. The first online launch downloads a 56 MB [Cloudflare helper](https://github.com/cloudflare/cloudflared/releases/tag/2026.12.0) into the adjacent `.work` folder and verifies its SHA-256 before use.
+2. Keep the console and PC running. In the host's Chrome window choose **Copy invite link**, or copy the entire **Friend link** from the console, including the part after #. The **Play here** address only works on the host PC. You can host from the lobby and join on a phone without adding a PC player.
+3. Send the link privately. Anyone with the complete link can join while the host is online. Guests open it directly in current Chrome or Safari with WebGL 2, JavaScript and first-party cookies enabled. No game download, Epic sign-in or VPN is required. Select a callsign and an ability, then **Enter match**. A Windows guest can use a mouse and keyboard in the same match.
+4. Press **Ctrl+C** in the host console to shut down the game and tunnel. Restarting creates a fresh address and room key. Closing only the browser leaves the host running. A refreshed guest starts with a new score.
+
+The game uses a temporary [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) for internet playtests. The local game listens on loopback and uses an HTTPS invitation and secure WebSocket for guests. Cloudflare handles the connection. The room key after # authorizes a session cookie. There is no public lobby. Performance depends on the host's upload speed, the devices and the route to the host. If a link expires or the tunnel stops, start the online launcher again and send the new link.
+
+For offline practice on one PC use [Practice.cmd](Match/Practice.cmd). For trusted LAN play only, [Host.cmd](Match/Host.cmd) and [Host with bots.cmd](Match/Host%20with%20bots.cmd) use a local HTTP link. Press **Esc** in a shared match to copy the invite again.
+
+### Phone controls
+
+Touch devices default to **Touch** and Performance graphics. For the widest field of view, play in landscape. Foldable displays can resize during a match. Release and reapply your thumbs after resizing. On-screen controls work in portrait too.
+
+- Drag anywhere on the left half to walk or strafe. Push farther forward to sprint. The right half turns the camera. Each thumb keeps its role if it crosses the middle.
+- Hold the large crosshair to fire and drag it to keep aiming. Tap **ADS** to toggle zoom. **Skill** activates the selected ability. Hold **Frag** to preview, release to throw, or tap **Cancel**.
+- Use **Take** or **Drive** near a pickup or vehicle. Steer with the left thumb, hold **Gas** to accelerate, **Brake** to stop or reverse and **Drift** for the handbrake.
+- Hold the chart for the scoreboard. The camera icon switches view. The pause icon opens settings, including swipe sensitivity and mild aim assist. Assist reduces swipe speed near a visible opponent by up to 18% normally or 24% while fully zoomed. It never turns the camera on its own.
+- Mobile uses smaller textures and simplified traffic. Regenerate its texture variants with `node Tools/phone-textures.cjs` using Sharp. `node Tests/touch-client.cjs` checks Chrome and WebKit locally. Add `--internet` only to opt into a temporary public test.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| WASD, mouse | Move or drive, look |
+| Shift + forward | Sprint |
+| C | Crouch, slide at sprint speed |
+| Space | Jump, vault low obstacles, handbrake |
+| Left mouse, right mouse | Fire, aim or free look while driving |
+| R, Q | Reload, swap carried weapons |
+| G | Tap for a grenade, hold to preview, release to throw. Right mouse shortens the toss. Q cancels. |
+| E | Take a pickup, commandeer a vehicle, exit |
+| F | Use the chosen ability |
+| V | Toggle shoulder and first-person views on foot |
+| Tab | Hold for the live standings |
+| Esc | Browser controls and invitation menu, or leave in Unreal |
+
+The match continues during the menu. Blue map markers represent vehicles, red markers show opponents and pale markers show equipment. A cyan bar on an opponent indicates spawn protection.
+
+## What to test
+
+The city covers 1,500 × 2,000 metres. Spawns cluster around the centre, then follow the action when the group moves. Buildings are solid facades. Port Sol has roads, alleys, plazas, jump pads, low cover, vegetation, 322 pickups and 335 vehicle slots across thirteen models. The 187 traffic vehicles follow crossing lanes with alternating priority. The other 148 start parked. Take over moving traffic with E. Occupied player vehicles cannot be stolen. Crashes use relative impact speed and vehicle mass. Direct hits and blasts can damage the front, rear and both sides. Damage reduces acceleration, traction and steering. At 10% durability or lower, a surviving vehicle burns for up to eight seconds. Press E to escape. A wreck is replaced after twelve seconds. Driving uses a kinematic arcade model with speed-dependent steering, lateral slip, braking, bike lean and impact response. Traffic follows fixed streets and wraps at the bounds. Dents, cracked glass and wheel damage approximate the four replicated panel values. This is not a soft-body simulation. There are no pedestrians, interiors or building destruction.
+
+All players have 250 HP, a 6.6 m/s sprint, the same movement and the same initial weapons. No class-specific stats. Dash gives a brief directional burst, Launch adds height, and Barricade creates cover for eight seconds when space allows. First shot or vehicle entry ends the two-second spawn shield. Healing starts after nine seconds without damage. Eliminations trigger a roughly three-second respawn. Play continues indefinitely. There is a 16-human connection limit, with optional bots, intended for small friend groups. That limit is not a measured capacity guarantee.
+
+### Combat calibration
+
+Timing tests use the server's firing loop with a stationary 250 HP target, full damage, body hits only and constant aim compensation. The clock starts on the first hit. Falloff, spread, recovery, movement, misses, projectiles and network delay all affect actual fights. These are tuning results for Breakline. The targets are informed by [published community comparisons](https://thefinalsloadout.com/ttk) and [the Season 12 balance notes](https://www.reachthefinals.com/patchnotes/12-00).
+
+| Pickup | Role | Tested seconds |
+| --- | --- | ---: |
+| Rush | SMG | 0.900 |
+| Vista | Sidearm | 1.000 |
+| Tempest | Carbine | 1.100 |
+| Monsoon | Heavy automatic | 1.200 |
+| Echo | Burst | 1.217 |
+| Torque | Hand cannon | 1.300 |
+| Meridian | Marksman | 1.333 |
+| Halo | Precision | 1.333 |
+| Breaker | Scatter | 1.667 |
+| Comet | Three direct impacts | 1.700 |
+| Sunburst | Blast projectile | Depends on travel and splash |
+
+## Unreal client
+
+To play, extract `Dist\Breakline-Unreal-Win64.zip` and open `Windows\Play.cmd`. Press Enter at each prompt for a private six-bot practice match with Springboard. For a LAN match choose 2 or 3, then send the printed friend link privately. A friend can use 4 to join in Unreal, or open the same address in Chrome. Keep the host game running. Exiting that game stops its server. Only host on a trusted local network or private VPN.
+
+The native project includes the Win64 game target, editor target, native pawn, render components, effects, HUD, game mode and baked city data. It loads the engine Entry map and creates the environment at runtime. The editor viewport is blank until play. The game server simulates damage, traffic, movement and collisions. The Unreal client draws server state with local camera input and smoothed position. The browser also predicts movement and equipment state, animates full character rigs, projects the shoulder reticle, and provides graphics settings. The native client uses a separate material implementation, sampled poses and a simpler effects pass. Browser and native visuals differ. Native visuals and controls have not been verified. Both clients use the same match process. The launcher starts it for practice and hosting.
+
+1. To rebuild, use Unreal Engine 5.6 with the C++ headers, Visual Studio 2022 Build Tools with MSVC v143 and the Windows SDK. See [Epic's toolchain guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine).
+2. From PowerShell at the project root, run the following with the actual engine directory. The build uses the editor's Python plugin to create materials from the supplied textures before cooking. This step writes generated assets under Content/PortSolGenerated. No separate Python installation is required for the packaged client. The packaging script builds the editor and game with [Epic's automation tool](https://dev.epicgames.com/documentation/en-us/unreal-engine/build-operations-cooking-packaging-deploying-and-running-projects-in-unreal-engine).
+
+```powershell
+.\Tools\Package.ps1 -Engine 'C:\Program Files\Epic Games\UE_5.6'
+```
+
+3. After packaging, share `Dist\Breakline-Unreal-Win64.zip`. `Windows\Play.cmd` starts the launcher. To connect manually to an existing browser or Unreal host, substitute the address and room code from the invitation.
+
+```text
+Breakline.exe -MatchHost=127.0.0.1:7777 -Room=YOUR_ROOM_CODE -Runner=Sol -Special=0
+```
+
+Special 0 selects Dash, 1 selects Launch, 2 selects Barricade, 3 selects Springboard and 4 selects Tersla Bullets. For a standalone editor run, pass the same arguments after `UnrealEditor.exe Breakline.uproject -game`.
+
+## Project and verification
+
+- `Match/public/city.mjs` defines the city and collision layout. `sim.mjs` defines mobility and the damage profiles. `Match/game.mjs` and `server.mjs` handle simulation and private rooms.
+- `node Tools/bake.mjs` generates the native layout, mesh sections, UVs, textures and poses under `Content/City` and `Content/ArtSources` from the checked-in WebGL art. Rebuild these after editing models, geometry, equipment or handling. `Tools/prepare-art.cjs` and `Tools/concept.mjs` are optional conversion scripts for the original downloads. They use meshoptimizer 0.24 and sharp.
+- `node --test Tests/*.test.mjs` runs layout, camera, motion, combat, bot and loopback multiplayer tests. Run `node --test Tests/bot-attention.test.mjs` to compare stationary and strafing targets across 80 trials each. Run `node Tests/bots.test.mjs --traffic` for the extended practice simulation.
+- `Tools/motion.mjs`, `Tools/fronts.cjs` and `Tools/tevy.cjs` are optional offline imports for the animation library, facade photos and compressed models. Pass the extracted directory as the first argument. See the scripts and [credits](CREDITS.md) for filenames and sources. All generated content needed for play is included.
+- `node Tests/fleet-preview.cjs` renders the new vehicles using the game renderer and lighting maps. `node Tests/launcher-client.cjs` checks Comet, grenades, cancellation and charges in Chrome.
+- The new vehicle sources and license notes are in [CREDITS.md](CREDITS.md). Optional import tools are `Tools/mercedes.mjs`, `Tools/berlinetta.mjs` and `Tools/bikes.mjs`. After importing, run `node Tools/motor-lod.mjs` with meshoptimizer available before the normal city bake. All finished models are included.
+- `node Tests/vehicles-client.cjs` checks the thirteen detailed vehicles through five damage and restoration cycles each. `node Tests/charge-client.cjs` captures the first-person, full-body and remote Tersla effects.
+- `node Tests/spring-client.cjs` checks the ground reset, airborne reserve, double relaunch, slide bonus and recharge. `node Tests/tersla-client.cjs` checks both sides of a Tersla hit in Chrome.
+- `node Tests/screen.cjs --settings --actions --pair` exercises graphics settings, driving and two clients. `node Tests/combat-client.cjs` checks predicted shots, confirmations, reloading, travel and explosions. These require Playwright and local Chrome. The screen test saves review images in .work.
+- `python Tests/check-unreal.py` checks the native data and simulates material graph creation with a mock API. A real engine build and gameplay test remain necessary for native release.
+- `Tools/Playtest.ps1` verifies or obtains the official Node Windows runtime and builds the portable ZIP. A source checkout without that binary can also use an installed Node 24 with `node Match/server.mjs --lan --bots=0 --open`.
+- [Asset and software credits](CREDITS.md). The game is an independent prototype with original gameplay code and licensed art. The commercial games' source code, maps and art are not included.
+

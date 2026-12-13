@@ -1,0 +1,455 @@
+import {city,clamp,fleet,rng,isBike,collisionHeight} from './public/city.mjs';
+import {ArenaBot} from './bots.mjs';
+import {points,HP,combatStep,equip,delivery,traceShot,abilities,applySlow,TERSLA_ACTIVE} from './public/sim.mjs';
+import {advanceComet,cometSplash,playerProximity,cancelReload} from './public/sim.mjs';
+import {throwFrag,advanceFrags} from './public/frags.mjs';
+import {carSurface,impactPoint,motorPower,advanceCar,deflect} from './public/sim.mjs';
+import {DT,K,player,makeCar,look,eye,dist,sceneRay,carRay,clear,motion,gear,interactable,cone} from './public/sim.mjs';
+const at=(o,d,t)=>o.map((n,i)=>n+d[i]*t);
+const MIN_IMPACT_SPEED=10, MAX_IMPACT_FRACTION=.15, PILEUP_TICKS=45;
+const IGNITION_FRACTION=.10, FIRE_TICKS=8*60;
+const REWIND=9; // at most 150 ms of recent remote motion
+function electricHit(p,strong,event){
+  if(!p.down&&p.hp>0)applySlow(p,strong);
+  event.slow=p.hp>0?p.slow:0;event.slowPct=p.hp>0?p.slowPct:0
+}
+export class Match{
+  constructor(seed=Date.now()){
+    this.w=city();this.cars=this.w.cars.map(makeCar);this.people=new Map();this.tick=0;
+    this.rand=rng(seed);this.events=[];this.missing={};this.shots=[];this.frags=[];this.next=1;this.bots=new Set();
+    this.changed=new Set();this.shotId=0;
+    this.impacts=new WeakMap();
+    this.contacts=new Map();this.burning=new Map();this.restored=new Set();
+    this.poseHistory=new Array(REWIND+1);
+    this.botSeed=seed;this.brains=new Map();
+  }
+  spawn(id,name,first){
+    let base=this.w.spawns,others=[...this.people.values()].filter(p=>p.id!==id&&!p.down);
+    // Keep a small party in reach even when they move away from the centre.
+    let anchor=others.find(p=>!this.bots.has(p.id));
+    if(anchor&&Math.hypot(anchor.x,anchor.z)>170){
+      let x=Math.round(anchor.x/125)*125,z=Math.round(anchor.z/125)*125;
+      base=base.map(([u,v])=>[x+u,z+v]).filter(([u,v])=>clear(this.w,u,v,1));
+      if(!base.length)base=this.w.spawns;
+    }
+    let best=-Infinity,a=base[0];
+    for(let spot of base){
+      let [x,z]=spot;
+      if(!clear(this.w,x,z,.5)||this.cars.some(c=>!c.down&&dist(c,{x,z})<4))continue;
+      let range=Math.min(200,...others.map(p=>dist(p,{x,z})));
+      let score=Math.min(range,38)-Math.max(0,range-55)*.35+this.rand()*7;
+      if(first&&x===0&&z===15)score=999;
+      if(score>best){best=score;a=spot}
+    }
+    let [x,z]=a;
+    return player(id,name,x,z,Math.atan2((anchor?.x||0)-x,z-(anchor?.z||0)))
+  }
+  add(name,bot=false,tool=0){
+    let id=this.next++,base=name,i=2;
+    while([...this.people.values()].some(p=>p.name===name))name=base.slice(0,12)+' '+i++;
+    const p=this.spawn(id,name,!bot&&this.people.size===this.bots.size);
+    p.tool=Number.isInteger(tool)&&tool>=0&&tool<abilities.length?tool:0;
+    if(bot){
+      const brain=new ArenaBot(this.botSeed,id,this.bots.size%3);
+      this.bots.add(id);this.brains.set(id,brain);brain.spawn(this,p);
+    }
+    this.people.set(id,p);return p
+  }
+  drop(id){
+    let p=this.people.get(id);
+    if(p?.car>=0)this.release(p);
+    this.people.delete(id);this.bots.delete(id);this.brains.delete(id)
+  }
+  release(p){
+    let c=this.cars[p.car];
+    c.driver=0;c.s=0;c.drift=0;c.lean=0;p.car=-1;p.vx=p.vz=0;this.changed.add(c.id);
+    for(let r of [2,3.4,5])for(let s of [0,Math.PI,Math.PI/2,-Math.PI/2]){
+      let x=c.x+Math.cos(c.a+s)*r,z=c.z+Math.sin(c.a+s)*r;
+      if(clear(this.w,x,z,.4)&&this.cars.every(v=>v.id===c.id||v.down||dist(v,{x,z})>2.8)){p.x=x;p.z=z;return}
+    }
+  }
+  use(p){
+    let pick=interactable(p,this.w,this.cars,this.missing);
+    if(!pick)return;
+    let [op,id]=pick;
+    if(op==='exit'){this.release(p);return}
+    p.slide=0;cancelReload(p);p.burst=0;p.duck=false;p.preparing=p.underhand=false;
+    if(op==='drive'){
+      p.spring=p.landSlide=false;
+      let c=this.cars[id];c.auto=0;c.driver=p.id;p.car=id;p.shield=0;p.y=0;p.x=c.x;p.z=c.z;
+      this.changed.add(c.id);
+    }else{
+      let gun=this.w.items[id][3];
+      equip(p,gun,true);
+      this.missing[id]=this.tick+600;
+      this.events.push({type:'grab',id:p.id,gun})
+    }
+  }
+  damage(p,n,owner,gun,crit=false,electric=false,direct){
+    if(!p||p.down||n<=0)return;
+    if(p.shield){
+      if(owner!==p.id&&gun>=0)this.events.push({type:'blocked',id:p.id,owner,gun});
+      return
+    }
+    this.brains.get(p.id)?.hurt(this.tick,owner);
+    n=Math.min(p.hp,n);
+    p.hp-=n;p.regen=540;
+    const event={type:'hit',id:p.id,owner,n,crit,gun,electric:!!electric&&owner!==p.id};
+    if(direct!==undefined){event.direct=direct;event.splash=!direct}
+    this.events.push(event);
+    if(event.electric){
+      const strong=p.spring&&!p.floor;
+      if(this.pendingSlows)this.pendingSlows.push({p,strong,event});
+      else electricHit(p,strong,event)
+    }
+    if(p.hp)return;
+    p.down=183;p.deaths++;p.vx=p.vy=p.vz=0;p.spring=p.landSlide=false;p.springBank=0;
+    p.preparing=p.underhand=false;cancelReload(p);
+    p.tersla=p.terslaKills=p.slow=p.slowPct=p.weakSlow=0;p.terslaRefreshed=false;
+    if(p.car>=0)this.release(p);
+    let killer=this.people.get(owner);
+    if(killer&&killer!==p)killer.kills++;
+    this.events.push({type:'ko',killer:killer?.name||'Port Sol',victim:p.name,owner,id:p.id,gun});
+    // The charge has to be active at the elimination. This counts credited
+    // KOs of any kind, including a double KO on a single simulation step.
+    if(killer&&killer!==p&&killer.tool===4&&killer.tersla>0&&!killer.down&&!killer.terslaRefreshed){
+      if(++killer.terslaKills===2){
+        killer.terslaRefreshed=true;
+        killer.tersla=TERSLA_ACTIVE;
+        this.events.push({type:'refresh',id:killer.id,tool:4,victim:p.id})
+      }
+    }
+    // Check the killer at KO time, including delayed credit. Every enemy
+    // KO refills the primary. A jump can earn a reserve even while ready.
+    if(killer&&killer!==p&&killer.tool===3&&!killer.down){
+      const airborne=killer.car<0&&!killer.floor;
+      const banked=airborne&&!killer.springBank;
+      killer.cool=0;
+      if(banked)killer.springBank=1;
+      this.events.push({type:'refresh',id:killer.id,tool:3,victim:p.id,
+        airborne,banked,bank:killer.springBank})
+    }
+  }
+  // Shared by direct hits, splash and secondary explosions. Personal
+  // damage (including an exposed rider) and crash physics are separate.
+  vehicleHit(c,damage,owner,gun,point){
+    if(damage>0)this.dent(c,Math.max(1,Math.round(damage/3)),owner,gun,point)
+  }
+  dent(c,n,owner,gun,point,crash){
+    if(c.down||n<=0)return;
+    n=Math.min(c.hp,n);
+    // Scatter still has one hit marker. Its simultaneous contacts can leave
+    // wear on several panels, even if the combined hit breaks the vehicle.
+    const marks=(Array.isArray(point?.[0])?point:[point]).map(o=>carSurface(c,o));
+    const counts=[0,0,0,0],max=fleet[c.t][8];
+    for(const mark of marks)counts[mark.zone]++;
+    for(let zone=0;zone<4;zone++)if(counts[zone]){
+      const wear=Math.max(1,Math.round(130*n*counts[zone]/(marks.length*max)));
+      c.dmg[zone]=Math.min(100,c.dmg[zone]+wear)
+    }
+    const primary=marks.reduce((a,b)=>counts[b.zone]>counts[a.zone]?b:a);
+    if(crash||gun>=0)this.events.push({type:crash?'impact':'armor',id:c.id,owner,gun,n,...primary,...crash});
+    c.hp-=n;this.changed.add(c.id);
+    if(!c.hp)this.wreck(c,owner,gun);
+    else if(c.hp<=max*IGNITION_FRACTION&&!c.burn){
+      c.burn=FIRE_TICKS;this.burning.set(c.id,{owner,gun})
+    }
+  }
+  wreck(c,owner,gun){
+    if(c.down)return;
+    // Mark it destroyed before resolving any chain reaction.
+    c.down=720;c.hp=c.burn=c.s=c.drift=c.lean=0;
+    this.impacts.delete(c);this.burning.delete(c.id);this.changed.add(c.id);
+    if(c.driver){
+      const driver=this.people.get(c.driver);
+      this.damage(driver,HP,owner,gun);
+      if(driver?.car===c.id)this.release(driver);
+      c.driver=0
+    }
+    this.blast([c.x,1,c.z],5.8,80,owner,gun,0,c.id)
+  }
+  freshContact(key){
+    const fresh=!this.contacts.has(key);
+    this.contacts.set(key,this.tick+24);
+    return fresh
+  }
+  impact(c,{other,nx,nz,speed,transfer}){
+    if(other&&transfer){
+      deflect(other,nx*transfer,nz*transfer);
+      this.changed.add(other.id)
+    }
+    if(speed<=MIN_IMPACT_SPEED)return;
+    const key=other?Math.min(c.id,other.id)+':'+Math.max(c.id,other.id):'wall:'+c.id;
+    if(!this.freshContact(key))return;
+    // Only closing velocity along the contact normal contributes to damage.
+    // Durability also acts as relative mass for arcade collision response.
+    // Keep both driver IDs through a simultaneous wreck. The first hit
+    // can release its driver before the second side is resolved.
+    const first=c.driver,second=other?.driver;
+    const strike=(vehicle,against,sign,owner)=>{
+      const mass=fleet[vehicle.t][8],opposing=against?fleet[against.t][8]:0;
+      const share=against?Math.min(1.25,1.5*opposing/(mass+opposing)):1;
+      // Use the original health pool for the cap. Prior damage can still
+      // make a subsequent collision fatal. Deflection uses the full speed.
+      const loss=.32*((speed-MIN_IMPACT_SPEED)*share)**1.31;
+      const peak=Math.min(Math.floor(mass*MAX_IMPACT_FRACTION),Math.round(loss));
+      if(!peak||vehicle.down)return;
+      // A single pileup can produce contacts against several objects. Only
+      // add the difference if a later impact in this interval was harder.
+      const prior=this.impacts.get(vehicle);
+      const active=prior&&this.tick<prior.until;
+      const n=peak-(active?prior.peak:0);
+      if(n<=0)return;
+      this.impacts.set(vehicle,{peak,until:active?prior.until:this.tick+PILEUP_TICKS});
+      this.dent(vehicle,n,owner,-1,impactPoint(vehicle,sign*nx,sign*nz),{speed,other:against?.id??-1})
+    };
+    strike(c,other,1,second||first);
+    if(other)strike(other,c,-1,first||second)
+  }
+  blast(o,r,n,owner,gun,projectile=0,vehicle=-1,electricTarget=null){
+    this.events.push({type:'boom',o,r,owner,gun,projectile,vehicle});
+    const dose=(p,y)=>{
+      let d=[p.x-o[0],y-o[1],p.z-o[2]],t=Math.hypot(...d);
+      if(t>=r)return 0;
+      if(t>.1&&sceneRay(this.w,o,d.map(k=>k/t),t)<t-.15)return 0;
+      return Math.ceil(n*(1-Math.max(0,t-.95)/r));
+    };
+    for(let p of this.people.values())if(!p.down&&(p.car<0||isBike(this.cars[p.car].t))){
+      let points=dose(p,p.car<0?p.y+.9:1.4);if(points)this.damage(p,points,owner,gun,false,p===electricTarget)
+    }
+    for(let c of this.cars)if(!c.down&&Math.abs(c.x-o[0])<r){
+      let points=dose(c,.93);if(points)this.vehicleHit(c,points,owner,gun,o)
+    }
+  }
+  rememberPoses(){
+    // Keep immutable geometry only. Never mutate/replay a past player's
+    // inventory, invulnerability, health, scores, vehicles or cover.
+    const poses=new Map();
+    for(const p of this.people.values())if(!p.down){
+      const {x,y,z,duck,car,deaths}=p;
+      poses.set(p.id,{x,y,z,duck,car,deaths})
+    }
+    this.poseHistory[this.tick%this.poseHistory.length]={tick:this.tick,poses}
+  }
+  recentPoses(viewTick){
+    if(!Number.isSafeInteger(viewTick)||viewTick>=this.tick||viewTick<0||this.tick-viewTick>REWIND)return;
+    const entry=this.poseHistory[viewTick%this.poseHistory.length];
+    if(entry?.tick===viewTick)return entry.poses
+  }
+  ray(o,d,range,id,poses){
+    return traceShot(this.w,this.people.values(),this.cars,o,d,range,id,poses)
+  }
+  fire(p,viewTick){
+    const g=gear[p.gun],o=[p.x,eye(p),p.z],ends=[],surfaces=[];
+    const event={type:'fire',id:p.id,o,ends,surfaces,gun:p.gun,serial:p.fired,electric:p.tersla>0,
+      seq:p.seq,delivery:delivery(p.gun),projectile:0};
+    this.events.push(event);
+    const spread=cone(p),count=g[7],yaw=p.a+p.sway,pitch=p.p+p.climb;
+    const poses=g[11]?undefined:this.recentPoses(viewTick);
+    const offset=count===1&&spread?this.rand()*Math.PI*2:0;
+    // Draw a uniform disk for single rays. Scatter uses a centre pellet and
+    // staggered rings, making the per-shot damage more consistent at range.
+    const contacts=new Map();
+    for(let i=0;i<count;i++){
+      const angle=count===1?offset:offset+(i-1)*2*Math.PI/(count-1);
+      const radius=spread*(count===1?(spread?Math.sqrt(this.rand()):0):i===0?0:i%2?.94:.56);
+      const d=look(yaw+Math.cos(angle)*radius,pitch+Math.sin(angle)*radius);
+      if(g[11]){
+        event.projectile=++this.shotId;
+        event.velocity=d.map(n=>n*g[11]);
+        this.shots.push({id:event.projectile,owner:p.id,gun:p.gun,o,v:[...event.velocity],electric:event.electric,
+          life:p.gun===6?undefined:Math.round(g[8]/g[11]/DT)});
+        return
+      }
+      const hit=this.ray(o,d,g[8],p.id,poses);
+      ends.push(at(o,d,hit.t));surfaces.push(hit.surface);
+      const recipient=hit.target||hit.car;
+      if(!recipient)continue;
+      const crit=hit.crit&&count===1;
+      const n=hit.car?g[5]:points(p.gun,hit.t,crit);
+      let entry=contacts.get(recipient);
+      if(!entry){entry={n:0,crit,marks:hit.car?[]:null};contacts.set(recipient,entry)}
+      entry.n+=n;
+      if(hit.car)entry.marks.push(ends.at(-1))
+    }
+    // Resolve after all traces, so a broken vehicle never lets half a
+    // simultaneous scatter pattern through. One marker per recipient.
+    for(const [recipient,contact] of contacts){
+      if(contact.marks)this.vehicleHit(recipient,contact.n,p.id,p.gun,contact.marks);
+      else this.damage(recipient,contact.n,p.id,p.gun,contact.crit,event.electric)
+    }
+  }
+  cometBlast(shot,hit){
+    const {o,v,owner,id,gun,electric}=shot,g=gear[gun],r=g[10];
+    this.events.push({type:'boom',o,r,owner,gun,projectile:id,vehicle:-1,surface:hit.surface});
+    // Keep the displayed contact and distance calculation exact. Start
+    // visibility tests a hair clear of the surface that stopped the shot.
+    const start=at(o,v,-.015/Math.hypot(...v));
+    const nearby=this.cars.filter(c=>!c.down&&Math.abs(c.x-o[0])<r+3&&Math.abs(c.z-o[2])<r+3);
+    const visible=(point,radius,ignore)=>{
+      const delta=point.map((n,i)=>n-start[i]),len=Math.hypot(...delta);
+      const limit=len-radius-.001;
+      if(limit<=0)return true;
+      const d=delta.map(n=>n/len);
+      if(sceneRay(this.w,start,d,limit)<limit)return false;
+      return !nearby.some(c=>c!==ignore&&carRay(c,start,d,limit)<limit)
+    };
+    for(const p of this.people.values()){
+      if(p.down||(p.car>=0&&!isBike(this.cars[p.car].t)))continue;
+      const direct=p===hit.target;
+      let n=g[5];
+      if(!direct){
+        const gap=playerProximity(p,o,p.car>=0);
+        n=cometSplash(gap.distance);
+        if(!n||!visible(gap.point,gap.radius))continue
+      }
+      this.damage(p,n,owner,gun,false,electric&&direct,direct)
+    }
+    // Resolve all visibility against the original vehicles. Keep vehicle
+    // wrecks on their own damage path, with a single explosion per wreck.
+    const dents=hit.car?[[hit.car,g[5]]]:[];
+    for(const c of nearby){
+      if(c===hit.car)continue;
+      const m=fleet[c.t],s=Math.sin(c.a),q=Math.cos(c.a),x=o[0]-c.x,z=o[2]-c.z;
+      const side=clamp(x*q+z*s,-m[5]/2,m[5]/2),back=clamp(z*q-x*s,-m[6]/2,m[6]/2);
+      const point=[c.x+q*side-s*back,clamp(o[1],0,collisionHeight(c.t)),c.z+s*side+q*back];
+      const n=cometSplash(Math.hypot(...point.map((v,i)=>v-o[i])));
+      if(n&&visible(point,0,c))dents.push([c,Math.round(n*.65)])
+    }
+    for(const [c,n] of dents)this.vehicleHit(c,n,owner,gun,o)
+  }
+  projectiles(){
+    this.shots=this.shots.filter(s=>{
+      if(s.gun===6){
+        const hit=advanceComet(this.w,this.people.values(),this.cars,s);
+        if(hit)this.cometBlast(s,hit);
+        return !hit
+      }
+      let speed=Math.hypot(...s.v),step=speed*DT,d=s.v.map(v=>v/speed);
+      let {t,target}=this.ray(s.o,d,step,s.owner);
+      if(t<step||--s.life<=0){
+        const g=gear[s.gun];
+        this.blast(at(s.o,d,Math.max(0,t-.06)),g[10],g[5],s.owner,s.gun,s.id,-1,s.electric?target:null);
+        return false
+      }
+      s.o=at(s.o,d,t);return true
+    })
+  }
+  bot(p){
+    return this.brains.get(p.id).command(this,p)
+  }
+  traffic(){
+    // Traffic has alternating priority at intersections and brakes for players.
+    const lights=(this.tick%1080)/60;
+    const persons=[...this.people.values()].filter(p=>!p.down&&p.car<0);
+    for(let c of this.cars){
+      if(!c.auto||c.down)continue;
+      const east=Math.abs(Math.sin(c.a))>.5,dir=east?Math.sign(c.a):c.a===0?-1:1;
+      const along=east?'x':'z',across=east?'z':'x',edge=east?750:1000;
+      const stopAt=(Math.round(c[along]/125)*125-c[along])*dir;
+      let free=(east?lights<8:lights>=9&&lights<17)||stopAt<13.5||stopAt>13.5+c.s*.8+1;
+      if(free){
+        const near=q=>q!==c&&!q.down&&Math.abs(c[across]-q[across])<2.15&&
+          (q[along]-c[along])*dir>0&&(q[along]-c[along])*dir<5.9+c.s*.51;
+        free=!this.cars.some(near)&&!persons.some(near)&&clear(this.w,c.x+(east?dir*3:0),c.z+(east?0:dir*3),.92);
+      }
+      const power=motorPower(c);
+      c.s=clamp(c.s+(free?4.7*power:-14)*DT,0,c.auto*power);c.braking=free?0:1;
+      if(c.s>0){
+        const hit=advanceCar(c,this.w,this.cars);
+        if(hit)this.impact(c,hit)
+      }
+      if(c.down)continue;
+      if(dir*c[along]>edge-5)c[along]=-dir*(edge-6);
+      if(this.tick%3===0)this.changed.add(c.id)
+    }
+  }
+  step(commands){
+    this.tick++;
+    // Start new slows after this movement tick, independent of the order in
+    // which opponents joined. Each victim gets exactly 180 or 300 full ticks.
+    this.pendingSlows=[];
+    this.w.covers=this.w.covers.filter(b=>b.until>this.tick);
+    for(let id in this.missing)if(this.tick>=this.missing[id])delete this.missing[id];
+    for(const [key,end] of this.contacts)if(end<=this.tick)this.contacts.delete(key);
+    const expired=[];
+    for(const c of this.cars){
+      if(c.crash){c.crash=0;this.changed.add(c.id)}
+      if(c.down){
+        if(!--c.down){
+          Object.assign(c,makeCar(this.w.cars[c.id]||[c.x,c.z,c.a,c.t,c.auto],c.id));
+          this.restored.add(c.id)
+        }
+        this.changed.add(c.id)
+      }else if(c.burn){
+        if(!--c.burn)expired.push(c);
+        this.changed.add(c.id)
+      }
+    }
+    for(const c of expired){
+      const source=this.burning.get(c.id);
+      this.wreck(c,source?.owner||0,source?.gun??-1)
+    }
+    this.traffic();
+    for(let p of this.people.values()){
+      let bot=this.bots.has(p.id),input=bot?this.bot(p):commands.get(p.id)||{k:0,a:p.a,p:p.p};
+      if(input.seq)p.seq=input.seq;
+      if(p.down){
+        if(!--p.down){
+          let {id,name,kills,deaths,seq,tool}=p;
+          Object.assign(p,this.spawn(id,name,false),{kills,deaths,seq,tool});
+            // Holding a cancelled throw through respawn is not a new press.
+            p.last=input.k&K.GRENADE;
+          if(bot)this.brains.get(p.id).spawn(this,p);
+          this.events.push({type:'spawn',id});
+        }
+        continue
+      }
+      if(p.shield)p.shield--;
+      if(p.regen)p.regen--;else if(p.hp<HP)p.hp=Math.min(HP,p.hp+1);
+      const {k}=input,pressed=k&~p.last;
+      if(pressed&K.USE)this.use(p);
+      if((pressed&K.SPECIAL)&&p.tool===2&&p.floor&&p.car<0&&!p.cool){
+        const x=p.x+Math.sin(p.a)*3,z=p.z-Math.cos(p.a)*3,side=Math.abs(Math.cos(p.a))>.707;
+        let u=side?2:.17,v=side?.17:2;
+        if(clear(this.w,x,z,2,p.y,2.1)&&!this.cars.some(c=>!c.down&&dist(c,{x,z})<4.5)&&
+           ![...this.people.values()].some(q=>dist(q,{x,z})<2.4)){
+          this.w.covers.push({l:x-u,r:x+u,t:z-v,f:z+v,b:p.y,h:p.y+1.95,until:this.tick+480});
+          p.cool=720;
+        }
+      }
+      const impact=motion(p,input,this.w,this.cars,q=>{
+        this.events.push({type:'spring',id:q.id,tool:3,seq:q.seq,o:[q.x,q.y,q.z],velocity:[q.vx,q.vy,q.vz]})
+      },q=>{
+        this.events.push({type:'tersla',id:q.id,tool:4,seq:q.seq,o:[q.x,q.y,q.z]})
+      });
+      combatStep(p,k,pressed,shooter=>this.fire(shooter,input.viewTick),
+        (q,underhand)=>throwFrag(this,q,underhand));
+      if(p.car>=0){
+        let c=this.cars[p.car];this.changed.add(p.car);
+        if(impact)this.impact(c,impact);
+        if(c.down)continue;
+        if(Math.abs(c.s)>11)for(let q of this.people.values())
+          if(q.car<0&&!q.down&&q.y<1.2&&dist(q,c)<(isBike(c.t)?1.3:2.45)&&this.freshContact(c.id+':p'+q.id))
+            this.damage(q,100,p.id,-1);
+        continue
+      }
+    }
+    advanceFrags(this);
+    this.projectiles();
+    for(const {p,strong,event} of this.pendingSlows)electricHit(p,strong,event);
+    this.pendingSlows=null;
+    this.rememberPoses()
+  }
+  snapshot(full=false,viewer=null){
+    // A destroyed traffic vehicle may respawn a long way from its wreck.
+    // Send that one reset even if its original lane is outside the radius.
+    const cars=full?this.cars:[...this.changed].map(i=>this.cars[i]).filter(c=>
+      !viewer||!c.auto||c.down||this.restored.has(c.id)||dist(c,viewer)<250);
+    // Initial join skips old effects. Periodic full car snapshots still need
+    // to deliver all live hits, shots and spawn events for this network frame.
+    return {type:'state',tick:this.tick,covers:this.w.covers,people:[...this.people.values()],cars,missing:this.missing,shots:this.shots,frags:this.frags,events:full&&!viewer?[]:this.events}
+  }
+  flush(){this.events=[];this.changed.clear();this.restored.clear()}
+}
+
