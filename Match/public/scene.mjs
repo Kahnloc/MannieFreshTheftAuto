@@ -10,7 +10,8 @@ import {orb,worldOrbs,drawRefills} from './orbs.mjs';
 import {roadside} from './roadside.mjs';
 import {electrify,releaseCharge} from './charge.mjs';
 import {springFX} from './style-runner.mjs';
-import {newBody,pose,poseHands,stride} from './actors.mjs';
+import {poseParams,PLAYER_SCALE} from './hit-rig.mjs';
+import {newBody,pose,poseHands} from './actors.mjs';
 import {wardrobe} from './cast.mjs';
 import {terrace} from './terrace.mjs';
 import {plaza} from './plaza.mjs';
@@ -19,7 +20,7 @@ import {optics} from './optics.mjs';
 import {architecture as skyline} from './architecture.mjs';
 import {architecture,daylight,streetProps} from './environment.mjs';
 import {fleet,clamp,isBike} from './city.mjs';
-import {gear,sceneRay,look,wrap,playerRay,carRay,eye,castNames} from './sim.mjs';
+import {EYE,height,gear,sceneRay,look,wrap,playerRay,carRay,eye,castNames} from './sim.mjs';
 const V=T.Vector3,B=new T.BoxGeometry(),loader=new GLTFLoader();
 function painted(draw,w=512,h=256){
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;draw(canvas.getContext('2d'),w,h);
@@ -32,7 +33,7 @@ export function aimPoint(world,player,people,cars,dir){
   let hit=sceneRay(world,o,d,range);
   for(const q of people){
     if(q.id===player.id||q.down||(q.car>=0&&!isBike(cars[q.car].t)))continue;
-    const result=playerRay(q,o,d,hit,q.car>=0);
+    const result=playerRay(q,o,d,hit,q.car>=0?cars[q.car].t:false);
     if(result)hit=result.t
   }
   for(const c of cars)if(!c.down&&Math.abs(c.x-o[0])<hit+3&&Math.abs(c.z-o[2])<hit+3)hit=carRay(c,o,d,hit);
@@ -157,16 +158,20 @@ export async function renderCity(canvas,w,mobile=false){
         '#include <project_vertex>\ngl_Position.z=mix(-gl_Position.w,gl_Position.z,.5);')
     }
   });
-  // Compile both skinned paths during the lobby. On software WebGL the
-  // first appearance of a remote runner can otherwise stall a live match.
+  // Shader variants depend on the number of lights, even when the effect
+  // is idle. Warm the actual match variant before a second player joins.
+  const fx=actionEffects(scene,cam,mobile),springs=springFX(scene);
+  const gunLight=new T.PointLight(0xffe6ce,0,1.2);gunLight.position.set(.39,.26,-.19);cam.add(gunLight);
   const preview=new T.Group();
-  const prototype=outfit(0);
-  preview.add(prototype,viewModels[1]);
+  const readyBodies=avatars.map((source,i)=>{
+    renderer.initTexture(source.material.map);
+    return outfit(i)
+  });
+  preview.add(...readyBodies,...viewModels);
   await renderer.compileAsync(preview,cam,scene);
-  preview.remove(viewModels[1]);
+  preview.clear();
   await renderer.compileAsync(arms,cam,scene);
   const marks=['reticle','hit','amount'].map(id=>document.getElementById(id));
-  const gunLight=new T.PointLight(0xffe6ce,.18,1.2);gunLight.position.set(.39,.26,-.19);cam.add(gunLight);
   let viewGun=null,gunId=-1;
   const ring=new T.RingGeometry(.54,.62,36),flat=c=>new T.MeshBasicMaterial({color:c,side:T.DoubleSide});
   const loot=w.items.map(([x,z,y,t])=>{
@@ -181,20 +186,21 @@ export async function renderCity(canvas,w,mobile=false){
     for(let i=0;i<3;i++)for(let s of [-1,1])piece(pad,'3bffca',s*.48,.1,i*.72-.7,1.2,.044,.17).rotation.y=-s*.52;
     pad.position.set(x,y+.14,z);scene.add(pad)
   }
-  const runners=new Map(),covers=[],fx=actionEffects(scene,cam,mobile),springs=springFX(scene);
+  const runners=new Map(),covers=[];
   const layer=document.getElementById('opponents');
   function actor(p){
     const lookId=p.lookId??(p.id-1)%avatars.length;
-    const body=p.id===1&&lookId===0?prototype:outfit(lookId);
+    const body=readyBodies[lookId]||outfit(lookId);
+    readyBodies[lookId]=null;
     const root=new T.Group();body.rotation.y=Math.PI;
     root.add(body);blob(root,1.35,1.12);scene.add(root);root.position.set(p.x,p.y,p.z);
     const label=document.createElement('div');label.className='enemy';label.textContent=p.name;
     label.appendChild(document.createElement('i'));layer.appendChild(label);
     const grenade=orb(painted);grenade.visible=false;root.add(grenade);
-    const data={root,body,grenade,phase:0,crouch:0,recoil:0,gun:null,last:-1,label,air:0,land:0,hurt:0,down:0,side:1,pulse:0};
+    const data={root,body,grenade,recoil:0,gun:null,last:-1,label,hurt:0,down:0,side:1,pulse:0};
     runners.set(p.id,data);return data
   }
-  let kick=0,swap=0,shake=0,land=0,wasFloor=true,headY=1.59,bob=0,ads=0,roll=0,tilt=0,nextPuff=0;
+  let kick=0,swap=0,shake=0,land=0,wasFloor=true,headY=EYE,bob=0,ads=0,roll=0,tilt=0,nextPuff=0;
   let punch=0,impulse=0,toss=0;
   function effect(e,self,third){
     if(e.type==='throw'&&e.id===self)toss=1;
@@ -252,7 +258,7 @@ export async function renderCity(canvas,w,mobile=false){
       bob+=dt*Math.min(9,speed)*1.68;
       if(!wasFloor&&p.floor)land=.105;
       wasFloor=p.floor;land*=Math.exp(-dt*13);
-      headY+=((p.duck?.94:1.59)-headY)*Math.min(1,dt*18);
+      headY+=(eye(p)-p.y-headY)*Math.min(1,dt*18);
       ads+=(p.ads-ads)*Math.min(1,dt*28);kick*=Math.exp(-dt*style.settle);shake*=Math.exp(-dt*6.5);
       const a=p.a+(p.preparing?0:p.sway),aim=p.p+(p.preparing?0:p.climb);
       let dir=new V(...look(a,aim));
@@ -293,9 +299,8 @@ export async function renderCity(canvas,w,mobile=false){
       if(hands!==nextHands){hands.visible=false;hands=nextHands;hands.visible=true}
       poseHands(hands,tilt,held.visible,held.visible?undefined:gunId,ads);
       electrify(hands,arms.visible&&p.tersla>0,time,true);
-      gunLight.visible=arms.visible;
       gunLight.color.set(p.tersla>0?0x48deff:0xffe6ce);
-      gunLight.intensity=p.tersla>0?.68+Math.sin(time*8)*.14:.18;
+      gunLight.intensity=!arms.visible?0:p.tersla>0?.68+Math.sin(time*8)*.14:.18;
       cam.updateProjectionMatrix();cam.updateMatrixWorld();
       const previewPoint=drawGuide(p,w,states,people,cam,time,third);
       let shift='';
@@ -308,7 +313,7 @@ export async function renderCity(canvas,w,mobile=false){
         const r=runners.get(q.id)||actor(q),own=q.id===p.id,ride=states[q.car];
         r.label.hidden=true;
         if(!own&&!q.down&&!p.down){
-          const pt=new V(q.x,q.y+(q.duck?1.4:ride?2.67:2.1),q.z);
+          const pt=new V(q.x,q.y+(ride?2.23:height(q)+.23),q.z);
           const d=pt.clone().sub(cam.position),len=d.length();
           if(len<65&&d.dot(dir)>0&&sceneRay(w,cam.position.toArray(),d.normalize().toArray(),len)>len-.16){
             pt.project(cam);r.label.hidden=false;r.label.style.left=(pt.x+1)*50+'%';r.label.style.top=(1-pt.y)*50+'%';
@@ -320,33 +325,26 @@ export async function renderCity(canvas,w,mobile=false){
         const biking=ride&&isBike(ride.t)&&!ride.down;
         r.root.visible=r.down<1.52&&(!own||!!view)&&(!ride||biking);
         r.hurt=Math.max(0,r.hurt-dt*3.4);
-        r.land=q.floor&&r.air>.075?1:Math.max(0,r.land-dt*2.8);
-        r.air=q.floor?0:r.air+dt;
         r.recoil*=Math.exp(-dt*18);
         if(!r.root.visible)continue;
         const target=biking?new V(ride.x,.018,ride.z):new V(q.x,q.y,q.z);
-        r.root.position.lerp(target,own||r.root.position.distanceTo(target)>5?1:Math.min(1,dt*20));
+        r.root.position.copy(target);
+        r.root.scale.setScalar(biking?1:PLAYER_SCALE);
         r.root.rotation.y=-(ride?ride.a:q.a);
         if(q.slow>0&&!q.down&&time>=r.pulse&&r.root.position.distanceToSquared(cam.position)<35*35){
           r.pulse=time+(q.slowPct===50?.31:.51);fx.electricBurst(r.root.position)
         }
-        const speed=Math.hypot(q.vx,q.vz);
-        r.phase+=dt*stride(Math.min(7.4,speed));
-        r.crouch+=((q.duck?1:0)-r.crouch)*Math.min(1,dt*16);
         if(r.last!==q.gun){
           if(r.gun)r.root.remove(r.gun);r.last=q.gun;r.gun=gunTemplates[q.gun].clone();r.root.add(r.gun)
         }
-        const m=Math.max(.01,speed);
         r.gun.visible=!q.down&&!ride&&!q.preparing;
         r.grenade.visible=!!q.preparing&&!q.down&&!ride;
         r.body.rotation.set(0,Math.PI,biking?ride.lean*.39:0,'YXZ');
         if(biking){
           pose(r.body,{ride:true,sxv:ride.t===11,ducati:ride.t===12});electrify(r.body,q.tersla>0,time);continue
         }
-        pose(r.body,{phase:r.phase,speed,duck:q.down?0:r.crouch,jump:!q.floor&&!q.down,slide:q.slide>0&&!q.down,pitch:q.p+(q.climb||0),gun:r.gun,recoil:r.recoil,
-          clock:time,vy:q.vy,air:r.air,land:r.land,hurt:r.hurt,critical:r.critical,side:r.side,fallen:clamp(r.down/1.13,0,1),
-          forward:(q.vx*Math.sin(q.a)-q.vz*Math.cos(q.a))/m,strafe:-(q.vx*Math.cos(q.a)+q.vz*Math.sin(q.a))/m,
-          load:reloadCycle(q)});
+        pose(r.body,{...poseParams(q),gun:r.gun,recoil:r.recoil,clock:time,
+          hurt:r.hurt,critical:r.critical,side:r.side,fallen:clamp(r.down/1.13,0,1)});
         if(r.grenade.visible){r.grenade.position.copy(r.gun.position);r.grenade.position.y-=.05}
         electrify(r.body,q.tersla>0&&!q.down,time);
       }
@@ -357,7 +355,7 @@ export async function renderCity(canvas,w,mobile=false){
         o.scale.set(b.r-b.l,b.h-b.b,b.f-b.t);o.position.set((b.l+b.r)/2,(b.h+b.b)/2,(b.t+b.f)/2)
       }
     }
-    if(!live){arms.visible=false;drawGuide(null)}
+    if(!live){arms.visible=false;gunLight.intensity=0;drawGuide(null)}
     drawOrbs(game.frags,dt);
     refills(cam,time,missing,live);
     maps.seconds.value=time;
@@ -374,7 +372,7 @@ export async function renderCity(canvas,w,mobile=false){
       if(!o.visible){releaseVehicle(o);continue}
       {
         const delta=Math.hypot(o.position.x-s.x,o.position.z-s.z);
-        const blend=!live||delta>5||p.car===i?1:Math.min(1,dt*24);
+        const blend=!live||game.viewTick!==undefined||delta>5||p.car===i?1:Math.min(1,dt*24);
         o.position.x+=(s.x-o.position.x)*blend;o.position.z+=(s.z-o.position.z)*blend;
         o.rotation.y+=wrap(-s.a-o.rotation.y)*blend;
         let body=o.children[0];

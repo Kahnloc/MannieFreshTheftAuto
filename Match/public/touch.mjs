@@ -20,7 +20,7 @@ export function touchFriction(player,world,people,cars,yaw,pitch){
   let strength=0;
   for(const q of people){
     if(q.id===player.id||q.down||q.shield||q.car>=0)continue;
-    const x=q.x-o[0],z=q.z-o[2],y=q.y+(q.duck?.69:1.14)-o[1];
+    const x=q.x-o[0],z=q.z-o[2],y=q.y+(q.slide?.62:q.duck?.83:1.2)-o[1];
     const d=Math.hypot(x,z),range=Math.hypot(d,y);
     if(range<1||range>38)continue;
     const cone=Math.min(.105,.047+.32/range);

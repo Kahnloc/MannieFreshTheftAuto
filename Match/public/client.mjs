@@ -1,6 +1,7 @@
 import {city,district,fleet,clamp} from './city.mjs';
 import {DT,K,HP,SPRING_COOLDOWN,TERSLA_ACTIVE,TERSLA_COOLDOWN,abilities,gear,makeCar,interactable,motion,wrap,cone,aimStep,combatStep,delivery,fireMode,eye} from './sim.mjs';
 import {renderCity} from './scene.mjs';
+import {MotionBuffer,pendingInput} from './net-motion.mjs';
 import {touchFriction,touchPad} from './touch.mjs';
 import {matchKeys} from './match-keys.mjs';
 import {castNames} from './sim.mjs';
@@ -21,6 +22,7 @@ let engine,socket,self=0,yaw=0,pitch=0,seq=0,queue=[],mask=0,pulses=0,ready=fals
 let time=0,hit=0,damage=0,message=0,banner='',invite='',ac,master,noise,hum,rev;
 let running=false,paused=false,feed=[],last=performance.now(),debt=0,rank=0,wasCar=-1;
 let viewTick=0,modern=false,targetKey='',total=0,impact='',incoming=null;
+let net=new MotionBuffer(),presented=null;
 const predicted=new Map();
 let springSeq=-1,refill=0,electricSeq=-1,tagged=0,renewed=0;
 const abilitiesInfo=['Burst in the direction you move. Recharges in 5s.',
@@ -178,7 +180,9 @@ function impactCue(e){
   // Prioritise a player hit over incidental vehicle splash in the same frame.
   if(time<hit&&['body','critical','direct','splash'].includes(impact)&&e.type!=='hit')return;
   const key=e.type+':'+e.id;
-  if(targetKey!==key||time>hit+.4)total=0;
+  // Keep a slow follow-up in the same total even after the marker fades.
+  const interval=(gear[e.gun]?.[3]||0)*DT;
+  if(targetKey!==key||time>hit+Math.max(.4,interval+.16))total=0;
   targetKey=key;tagged=e.electric?e.slowPct||0:0;total+=e.n||0;impact=kind;hit=time+.15;
   if(kind==='direct'){play(1370,.18,.115,2580);play(1840,.12,.1,940,false,master,.046)}
   else if(kind==='splash')play(653,.17,.135,358);
@@ -315,15 +319,18 @@ function scoreboard(){
   })
 }
 function state(s){
+  if(game.me&&s.tick<game.tick)return;
   w.covers=s.covers;
   if(s.knocked)w.knocked=new Map(s.knocked);
   for(const c of s.cars)game.vehicles[c.id]=c;
   game.people=s.people;game.missing=s.missing;game.shots=s.shots;game.frags=s.frags||[];
   let p=s.people.find(o=>o.id===self);
   if(!p)return;
-  const first=!game.me;
+  const before=game.me,first=!before;
+  if(first){net=new MotionBuffer();presented=null;viewTick=s.tick;debt=0}
+  net.record(s,game.vehicles,performance.now());
   if(first){yaw=p.a;pitch=p.p;resetFeedback();feed=[]}
-  viewTick=game.tick=s.tick;modern=Number.isSafeInteger(p.fired);
+  game.tick=s.tick;modern=Number.isSafeInteger(p.fired);
   if(p.down||p.car>=0)clearCrouch();
   if(wasCar!==p.car&&p.car>=0){yaw=game.vehicles[p.car].a;pitch=-.15}
   wasCar=p.car;
@@ -333,6 +340,7 @@ function state(s){
   queue=queue.filter(c=>c.seq>p.seq);
   for(let c of queue)predict(p,c);
   p.a=yaw;p.p=pitch;
+  net.reconcile(before,p);
   scoreboard();
   if(first){
     running=true;paused=false;$('hud').hidden=false;$('lobby').hidden=true;$('pause').hidden=true;
@@ -345,7 +353,7 @@ const pad=touchPad({
   turn(dx,dy,width){
     const p=game.me;
     if(!p||!running||paused)return;
-    const friction=$('assist').checked?touchFriction(p,w,game.people,game.vehicles,yaw,pitch):1;
+    const friction=$('assist').checked?touchFriction(p,w,presented?.people||game.people,presented?.vehicles||game.vehicles,yaw,pitch):1;
     const gain=Number($('swipe').value)*friction*(1-p.ads*(p.gun===8?.68:.38))*3.6/clamp(width,490,1000);
     yaw=wrap(yaw+dx*gain);pitch=clamp(pitch-dy*gain,-1.46,1.46);
   },
@@ -387,7 +395,7 @@ $('entry').onsubmit=e=>{
   audio();save();springSeq=electricSeq=-1;refill=renewed=0;$('go').disabled=true;$('status').textContent='Connecting…';
   if(!touch)mousePlay();
   socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play');
-  socket.onopen=()=>socket.send(JSON.stringify({type:'join',version:1,room:$('room').value.trim(),name:$('handle').value,tool:Number($('tool').value),lookId}));
+  socket.onopen=()=>socket.send(JSON.stringify({type:'join',version:1,sync:2,room:$('room').value.trim(),name:$('handle').value,tool:Number($('tool').value),lookId}));
   socket.onmessage=e=>{
     const v=JSON.parse(e.data);
     if(v.type==='hello'){self=v.id;invite=v.invite||(location.hostname!=='127.0.0.1'?location.href:'')}
@@ -616,7 +624,9 @@ function update(){
   // suppressed by keydown, so another throw needs a new press.
   if(cancel)mask&=~(K.GRENADE|K.USE|K.SWAP);
   const cmd={seq:++seq,k:paused||cancel?K.CANCEL:buttons,a:yaw,p:pitch};pulses=0;
-  if(queue.length<12){queue.push(cmd);predict(p,cmd,true)}
+  const {x,y,z}=p;
+  pendingInput(queue,cmd);predict(p,cmd,true);
+  net.moved(p,x,y,z);
   // The previous protocol ignores five-element frames entirely.
   const wire=[cmd.seq,cmd.k,cmd.a,cmd.p];
   if(modern)wire.push(viewTick);
@@ -626,7 +636,11 @@ function frame(now){
   const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;time+=dt;debt+=dt;
   while(debt>=DT){update();debt-=DT}
   if(running){game.me.a=yaw;game.me.p=pitch;hud()}
-  engine.draw(game,dt,time);
+  if(running){
+    presented=net.draw(game,dt,debt/DT);
+    viewTick=presented.viewTick;
+  }
+  engine.draw(running?presented:game,dt,time);
   requestAnimationFrame(frame)
 }
 try{

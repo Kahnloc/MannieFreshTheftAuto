@@ -197,6 +197,13 @@ export function wardrobe(models,maps,painted){
         .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
           roughnessFactor=coat<-.8?.25:coat<0.?.61:coat<.1?.53:coat<.7?.46:.81;
           ${first?'if(x>.642 && abs(coat)<.1)roughnessFactor=.67;':''}`)
+      // Soft sky fill on the silhouette as fabric detail becomes subpixel.
+      // This still goes through depth testing, tone mapping and city fog.
+      if(!first)shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float farFill=smoothstep(15.,48.,length(vViewPosition));
+        float clothEdge=1.-abs(dot(normal,normalize(vViewPosition)));
+        outgoingLight+=vec3(.74,.87,1.)*farFill*(.026+.24*clothEdge*clothEdge);
+        #include <opaque_fragment>`);
     };
     finish(body,maps,true,first);
     if(!first)equipment(body,models,i%2===1,0xf3ad24,i);

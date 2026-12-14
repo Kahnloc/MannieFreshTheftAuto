@@ -1,5 +1,7 @@
+import {PLAYER_SCALE,STAND,CROUCH,SLIDE,advancePose,playerRay} from './hit-rig.mjs';
+export {playerRay,playerProximity} from './hit-rig.mjs';
 import {fleet,HALF_X,HALF_Z,clamp,isBike,collisionHeight} from './city.mjs';
-export const DT=1/60, EYE=1.59, R=.36, TAU=Math.PI*2;
+export const DT=1/60, EYE=1.59*PLAYER_SCALE, R=.36, TAU=Math.PI*2;
 export const HP=250, SPRINT=6.6, SPRING_COOLDOWN=420;
 export const FRAG_CAP=3, REFILL_AMOUNT=2, REFILL_TICKS=600;
 export const castNames=['Cruz','Jade','Miles','Rae','Stone','Noa'];
@@ -9,23 +11,25 @@ export const abilities=['Dash','Launch','Barricade','Springboard','Tersla Bullet
 export const K={W:1,S:2,A:4,D:8,RUN:16,JUMP:32,DUCK:64,AIM:128,FIRE:256,USE:512,LOAD:1024,SWAP:2048,SPECIAL:4096,GRENADE:8192,CANCEL:16384};
 export const gear=[
   // name, class, clip, cooldown ticks, refresh ticks, points, cone, count, range, colour, splash, projectile speed
-  ['Vista','Sidearm',16,10,82,38,.010,1,90,'f7eee0'],
-  ['Tempest','Carbine',36,6,123,21,.015,1,155,'57f7cd'],
-  ['Rush','SMG',40,3.6,101,16,.020,1,85,'ffa632'],
-  ['Breaker','Scatter',7,50,148,13,.065,9,42,'ff8056'],
-  ['Meridian','Marksman',15,40/3,122,40,.008,1,220,'9eb6ff'],
+  ['Vista','Sidearm',18,10,90,38,.008,1,90,'f7eee0'],
+  ['Tempest','Carbine',36,6,141,21,.012,1,155,'57f7cd'],
+  ['Rush','SMG',40,3.6,111,16,.016,1,85,'ffa632'],
+  ['Breaker','Scatter',7,50,148,13,.032,9,42,'ff8056'],
+  ['Meridian','Marksman',15,40/3,171,42,.006,1,220,'9eb6ff'],
   ['Sunburst','Rocket',3,56,165,125,0,1,162,'ff5430',6.2,42],
   ['Comet','Launcher',5,3600/71,285,105,0,1,160,'e9b1ff',3,COMET_SPEED],
-  ['Monsoon','Heavy',70,6,213,20,.022,1,146,'f6d04c'],
-  ['Halo','Precision',6,80,153,130,.011,1,330,'bc92fe'],
-  ['Torque','Hand cannon',6,180/7,116,76,.009,1,100,'ffa644'],
-  ['Echo','Burst',27,4,108,24,.013,1,125,'65bfff']
+  ['Monsoon','Heavy',70,6,213,20,.016,1,146,'f6d04c'],
+  ['Halo','Precision',6,3600/46.9,201,130,.010,1,330,'bc92fe'],
+  ['Torque','Hand cannon',6,180/7,150,76,.007,1,100,'ffa644'],
+  ['Echo','Burst',27,10/3,144,24,.010,1,125,'65bfff']
 ];
 export const delivery=gun=>gear[gun][11]?'PROJECTILE':'HITSCAN';
 export const fireMode=gun=>gun===6?'TAP':gun===10?'BURST':[1,2,7].includes(gun)?'AUTO':'REPEAT';
 // [full damage until, minimum reached by, retained fraction, critical multiplier].
-export const profiles=[[12,34,.63,1.5],[30,56,.55,1.5],[10,26,.48,1.5],[8,23,.34,1],
-  [42,72,.69,2],[0,0,1,1],[0,0,1,1],[32,57,.59,1.5],[78,140,.83,2],[23,42,.68,2],[32,62,.57,1.5]];
+// Close-range breakpoints use one 250 HP pool. Port Sol has long open
+// streets, so taper over a longer distance than an indoor arena.
+export const profiles=[[15,37,.65,1.5],[30,60,.62,1.5],[10,30,.52,1.5],[20,30,.65,1],
+  [42,76,.75,2],[0,0,1,1],[0,0,1,1],[32,60,.64,1.5],[80,140,.83,1.75],[27.5,50,.7,2],[33.5,66,.66,1.5]];
 export function points(gun,t,crit=false){
   const [a,b,min,m]=profiles[gun];
   const range=b?1-(1-min)*clamp((t-a)/(b-a),0,1):1;
@@ -59,17 +63,17 @@ export function player(id,name,x,z,a){return {
 export const handling=[
   // Aim ticks, rise, sway, aimed spread, rise cap, recovery delay,
   // remaining kick per recovery tick, tactical reload ticks.
-  [7, .011, .0017,.18,.033,4,.64,65],
-  [10,.0065,.0022,.14,.066,8,.79,102],
-  [7, .0046,.0032,.24,.052,6,.74,84],
-  [9, .031, .003, .81,.046,9,.75,123],
-  [11,.017, .0014,.09,.033,4,.62,100],
-  [14,.035, .002, 0,  .048,9,.76,139],
-  [9, .019, .0008,0,  .031,5,.70,63],
-  [14,.0082,.003, .18,.079,9,.81,184],
-  [17,.044, .0012,.03,.052,9,.78,128],
-  [9, .028, .0024,.16,.040,7,.66,96],
-  [9, .0071,.0015,.12,.042,5,.66,92]
+  [7, .009, .0014,.12,.029,4,.62,75],
+  [10,.0052,.0016,.09,.048,8,.76,111],
+  [7, .0039,.0025,.18,.043,6,.71,93],
+  [9, .029, .0024,1,  .044,9,.72,123],
+  [11,.014, .0012,.06,.028,4,.60,117],
+  [13,.031, .0016,0,  .045,8,.73,139],
+  [8, .017, .0006,0,  .028,5,.68,63],
+  [14,.0066,.0022,.12,.062,9,.79,184],
+  [16,.040, .001, .02,.047,9,.76,117],
+  [9, .024, .0018,.09,.037,7,.63,132],
+  [9, .0056,.0012,.08,.034,5,.62,129]
 ];
 export function aimStep(p,k){
   const h=handling[p.gun];
@@ -99,12 +103,13 @@ export function kick(p){
 }
 export function cone(p){
   const move=clamp(Math.hypot(p.vx,p.vz)/SPRINT,0,1),g=gear[p.gun];
+  if(p.gun===3)return g[6]; // fixed pattern, even while moving or jumping
   const aim=p.ads*p.ads*(3-2*p.ads);
   const stable=1-aim*(1-handling[p.gun][3]);
   // A settled, fully aimed first round always travels through the reticle.
   // Scatter retains its pattern and has its own centred pellet.
   if(aim===1&&!p.chain&&p.floor&&!p.slide&&move<.15&&g[7]===1)return 0;
-  const bloom=Math.min(1,p.chain/10)*.47;
+  const bloom=Math.min(1,p.chain/10)*.35;
   const instability=(move*.44+bloom)*(1-aim*.64)+(p.floor?0:.74)+(p.slide?.32:0);
   return g[6]*stable*(1+instability)*(p.duck&&!p.slide?.88:1);
 }
@@ -206,7 +211,8 @@ export function combatStep(p,k,pressed,resolveShot,onThrow){
   p.cd+=g[3];
   if(p.gun===10){
     p.burst=p.burst?p.burst-1:Math.min(p.ammo,2);
-    if(!p.burst)p.cd=15;
+    // Three-shot volleys, preserving fractional time through the pause.
+    if(!p.burst)p.cd+=3600/220-g[3];
   }
   resolveShot?.(p);
   kick(p);
@@ -214,46 +220,10 @@ export function combatStep(p,k,pressed,resolveShot,onThrow){
   return true
 }
 export function look(a,p){return [Math.sin(a)*Math.cos(p),Math.sin(p),-Math.cos(a)*Math.cos(p)]}
-export const height=p=>p.duck?1.12:1.82;
-export const eye=p=>p.y+(p.duck?.94:EYE);
+export const height=p=>p.slide?SLIDE:p.duck?CROUCH:STAND;
+export const eye=p=>p.y+(p.slide?.99*PLAYER_SCALE:p.duck?1.09*PLAYER_SCALE:EYE);
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-// Normalised direction. Body is a vertical capsule. A smaller sphere covers
-// the head, so the empty corners of the movement bounds cannot score a crit.
-export function playerRay(p,o,d,limit,rider=false){
-  const x=o[0]-p.x,z=o[2]-p.z;
-  if(Math.abs(x)>limit+.4||Math.abs(z)>limit+.4)return null;
-  const base=rider?.72:p.y,top=base+(rider?1.38:height(p));
-  const radius=.345,lo=base+radius,hi=top-.27-radius;
-  const radial=x*x+z*z,projection=x*d[0]+z*d[2];
-  function ball(y,r){
-    const dy=o[1]-y,offset=radial+dy*dy-r*r,b=projection+dy*d[1];
-    if(offset<=0)return 0;
-    const disc=b*b-offset;
-    return b<0&&disc>=0?-b-Math.sqrt(disc):Infinity
-  }
-  let body=Math.min(ball(lo,radius),ball(hi,radius));
-  const a=d[0]*d[0]+d[2]*d[2],c=radial-radius*radius;
-  const disc=projection*projection-a*c;
-  if(c<=0&&o[1]>=lo&&o[1]<=hi)body=0;
-  else if(disc>=0&&a>1e-9){
-    const t=(-projection-Math.sqrt(disc))/a;
-    const y=o[1]+d[1]*t;
-    if(t>=0&&y>=lo&&y<=hi)body=Math.min(body,t)
-  }
-  const head=ball(top-.19,.19),t=Math.min(body,head);
-  return t<limit?{t,crit:head<body}:null
-}
-// Use the same volumes as playerRay. The closest body point can be a foot
-// on the ground, a torso on an elevated ledge or the top of the head.
-export function playerProximity(p,o,rider=false){
-  const base=rider?.72:p.y,top=base+(rider?1.38:height(p));
-  const torso=clamp(o[1],base+.345,top-.27-.345),head=top-.19;
-  const dx=o[0]-p.x,dz=o[2]-p.z;
-  const bodyGap=Math.hypot(dx,o[1]-torso,dz)-.345,headGap=Math.hypot(dx,o[1]-head,dz)-.19;
-  return headGap<bodyGap?{point:[p.x,head,p.z],radius:.19,distance:Math.max(0,headGap)}
-    :{point:[p.x,torso,p.z],radius:.345,distance:Math.max(0,bodyGap)}
-}
 export function cometSplash(distance){
   if(distance>3+1e-8)return 0;
   return Math.round(79-68*clamp((distance-.5)/2.5,0,1))
@@ -298,7 +268,7 @@ export function traceShot(w,people,cars,o,d,range,id,poses){
     if(rider&&!isBike(cars[p.car].t))continue;
     const old=poses?.get(p.id);
     const pose=old&&old.deaths===p.deaths&&old.car===p.car?old:p;
-    const hit=playerRay(pose,o,d,t,rider);
+    const hit=playerRay(pose,o,d,t,rider?cars[p.car].t:false);
     if(hit){t=hit.t;crit=hit.crit;target=p}
   }
   for(const c of cars)if(!c.down&&Math.abs(c.x-o[0])<=t+3&&Math.abs(c.z-o[2])<=t+3){
@@ -488,6 +458,7 @@ function drive(p,c,k,w,cars){
   c.drift=(c.drift-delta*c.s)*(1-traction);
   const impact=advanceCar(c,w,cars,prev);
   const q=Math.cos(c.a),s=Math.sin(c.a);
+  p.rideYaw=c.a;p.lean=c.lean;
   p.x=c.x;p.z=c.z;p.y=0;p.vx=s*c.s+q*c.drift;p.vz=-q*c.s+s*c.drift;p.vy=0;
   return impact
 }
@@ -628,7 +599,7 @@ export function motion(p,input,w,cars,onSpring,onTersla){
     p[axis]+=p[v]*DT;
     for(let b of local){
       if(!inside(b,p.x,p.z,R)||p.y>=b.h-.001||p.y+height(p)<=b.b)continue;
-      if((b.h-p.y<.46||((k&32)&&b.h-p.y<1.54&&p.vy>0))&&clear(w,p.x,p.z,R,b.h,1.82)){
+      if((b.h-p.y<.46||((k&32)&&b.h-p.y<1.54&&p.vy>0))&&clear(w,p.x,p.z,R,b.h,STAND)){
         p.y=b.h;p.vy=0;continue
       }
       let lo=axis==='x'?b.l:b.t,hi=axis==='x'?b.r:b.f;
@@ -649,6 +620,7 @@ export function motion(p,input,w,cars,onSpring,onTersla){
       p.vx*=settle;p.vz*=settle;p.spring=false
     }
   }
+  advancePose(p,DT);
   finishSlowTick(p)
 }
 export function interactable(p,w,cars,unavailable){
@@ -664,4 +636,3 @@ export function interactable(p,w,cars,unavailable){
   }
   return found
 }
-

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {K} from '../Match/public/sim.mjs';
+import {K,EYE} from '../Match/public/sim.mjs';
 import {stickBits,touchFriction} from '../Match/public/touch.mjs';
 
 test('thumb displacement controls walk, diagonal sprint, reverse and vehicle steering',()=>{
@@ -15,7 +15,7 @@ test('touch assist slows a swipe by at most 24% and ignores blocked or invalid t
   const me={id:1,x:0,y:0,z:0,car:-1,ads:1};
   const enemy={id:2,x:0,y:0,z:-12,car:-1};
   const walls=[],cars=[];
-  const strength=(change={},yaw=0)=>touchFriction(me,{near:()=>walls},[me,{...enemy,...change}],cars,yaw,Math.atan2(-.45,12));
+  const strength=(change={},yaw=0)=>touchFriction(me,{near:()=>walls},[me,{...enemy,...change}],cars,yaw,Math.atan2(1.2-EYE,12));
   assert.equal(strength(),.76);
   me.ads=0;
   assert(Math.abs(strength()-.82)<1e-6);

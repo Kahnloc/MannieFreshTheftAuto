@@ -83,7 +83,10 @@ test('starter hitscan resolves in its input tick and reports the exact impact',(
   assert.equal(fire.type,'fire');assert.equal(fire.delivery,'HITSCAN');
   assert.equal(fire.serial,1);assert.equal(fire.seq,1);assert.equal(fire.projectile,0);
   assert.deepEqual(fire.surfaces,['player']);assert.equal(fire.ends.length,1);
-  assert.equal(fire.ends[0][0],0);assert(Math.abs(fire.ends[0][2]-.345)<1e-6);
+  assert.equal(fire.ends[0][0],0);
+  const z=fire.ends[0][2];
+  assert(z>.12&&z<.5,'impact must be on the front of the posed body');
+  assert.equal(playerRay(q,fire.o,[0,Math.sin(-.046),-Math.cos(-.046)],11),null);
   assert.equal(hit.type,'hit');assert.equal(hit.n,21);assert.equal(hit.gun,p.gun);
   assert(p.climb>0&&p.ammo===35);
   assert.deepEqual(m.snapshot(true).events,[]);
@@ -162,7 +165,8 @@ test('standing and crouched hit tests reject empty corners and always stop at th
   Object.assign(another,{x:0,y:0,z:5,shield:0});
   const result=m.ray([0,1,12],[0,0,-1],100,p.id);
   assert.equal(result.target,another);
-  assert(Math.abs(result.t-6.655)<1e-6)
+  assert(result.t>6.5&&result.t<6.9);
+  assert.equal(result.t,playerRay(another,[0,1,12],[0,0,-1],100).t)
 });
 
 test('long and fractional cadences stay within one tick across the full magazine',()=>{
@@ -175,7 +179,7 @@ test('long and fractional cadences stay within one tick across the full magazine
     }
     assert.equal(times.length,gear[i][2]);
     times.forEach((time,index)=>{
-      const ideal=i===10?Math.floor(index/3)*23+(index%3)*4:index*gear[i][3];
+      const ideal=i===10?Math.floor(index/3)*(3600/220+2*10/3)+(index%3)*10/3:index*gear[i][3];
       assert(Math.abs(time-ideal)<1,gear[i][0]+' drifted at '+index);
     });
     assert.equal(p.fired,times.length)
@@ -197,8 +201,8 @@ test('tap buffer, committed burst, reload interruption, empty refill and slot co
   run(gear[1][4]-1,()=>assert(!empty.tick(K.FIRE)));
   assert(empty.tick(K.FIRE));assert.equal(empty.p.ammo,35);
   const slow=fighter(8);slow.tick(K.FIRE);slow.tick(K.SWAP);slow.tick();slow.tick(K.SWAP);
-  assert.equal(slow.p.gun,8);assert.equal(slow.p.ammo,5);assert.equal(slow.p.cd,77);
-  run(76,()=>assert(!slow.tick(K.FIRE)));assert(slow.tick(K.FIRE))
+  assert.equal(slow.p.gun,8);assert.equal(slow.p.ammo,5);assert.equal(slow.p.cd,gear[8][3]-3);
+  run(Math.ceil(slow.p.cd)-1,()=>assert(!slow.tick(K.FIRE)));assert(slow.tick(K.FIRE))
 });
 
 test('the predicted shot schedule and aim match authority during movement, reload and swapping',()=>{
@@ -280,7 +284,7 @@ test('bounded player rewind is hitscan-only and never bypasses live cover, shiel
     const {m,q,step}=range(scenario==='projectile'?5:1);
     step(press(K.AIM));const view=m.tick;
     q.x=7;
-    run(scenario==='old'?9:1,()=>step(press(K.AIM)));
+    run(scenario==='old'?15:1,()=>step(press(K.AIM)));
     if(scenario==='respawn')q.deaths++;
     if(scenario==='shield')q.shield=60;
     if(scenario==='cover')m.w.covers.push({l:-2,r:2,b:0,h:2,t:6,f:6.4,until:100});

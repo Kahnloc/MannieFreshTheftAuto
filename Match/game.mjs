@@ -8,7 +8,7 @@ import {DT,K,player,makeCar,look,eye,dist,sceneRay,carRay,clear,motion,gear,inte
 const at=(o,d,t)=>o.map((n,i)=>n+d[i]*t);
 const MIN_IMPACT_SPEED=10, MAX_IMPACT_FRACTION=.15, PILEUP_TICKS=45;
 const IGNITION_FRACTION=.10, FIRE_TICKS=8*60;
-const REWIND=9; // at most 150 ms of recent remote motion
+const REWIND=15; // bounded 250 ms total, including the render buffer
 function electricHit(p,strong,event){
   if(!p.down&&p.hp>0)applySlow(p,strong);
   event.slow=p.hp>0?p.slow:0;event.slowPct=p.hp>0?p.slowPct:0
@@ -272,7 +272,7 @@ export class Match{
       if(kick>threshold)this.tossProp(street,x-o[0],z-o[2],kick)
     }
   }
-  blast(o,r,n,owner,gun,projectile=0,vehicle=-1,electricTarget=null,directCar=null){
+  blast(o,r,n,owner,gun,projectile=0,vehicle=-1,electricTarget=null,directCar=null,directPlayer=null){
     this.events.push({type:'boom',o,r,owner,gun,projectile,vehicle});
     const dose=(p,y)=>{
       let d=[p.x-o[0],y-o[1],p.z-o[2]],t=Math.hypot(...d);
@@ -281,7 +281,9 @@ export class Match{
       return Math.ceil(n*(1-Math.max(0,t-.95)/r));
     };
     for(let p of this.people.values())if(!p.down&&(p.car<0||isBike(this.cars[p.car].t))){
-      let points=dose(p,p.car<0?p.y+.9:1.4);if(points)this.damage(p,points,owner,gun,false,p===electricTarget)
+      const direct=gun===5&&vehicle<0&&projectile>0&&p===directPlayer;
+      const points=direct?n:dose(p,p.car<0?p.y+.9:1.4);
+      if(points)this.damage(p,points,owner,gun,false,p===electricTarget,direct||undefined)
     }
     if(directCar)this.launcherHit(directCar,owner,gun,o);
     for(let c of this.cars)if(c!==directCar&&!c.down&&Math.abs(c.x-o[0])<r){
@@ -294,8 +296,9 @@ export class Match{
     // inventory, invulnerability, health, scores, vehicles or cover.
     const poses=new Map();
     for(const p of this.people.values())if(!p.down){
-      const {x,y,z,duck,car,deaths}=p;
-      poses.set(p.id,{x,y,z,duck,car,deaths})
+      const {x,y,z,a,vx,vy,vz,duck,car,deaths,gait,air,landing,stance,slide,floor,gun,climb,load,loadSpan,shell,shellSpan,preparing}=p;
+      poses.set(p.id,{x,y,z,a,p:p.p,vx,vy,vz,duck,car,deaths,gait,air,landing,stance,slide,floor,gun,
+        climb,load,loadSpan,shell,shellSpan,preparing,rideYaw:p.rideYaw,lean:p.lean})
     }
     this.poseHistory[this.tick%this.poseHistory.length]={tick:this.tick,poses}
   }
@@ -367,7 +370,7 @@ export class Match{
       const direct=p===hit.target;
       let n=g[5];
       if(!direct){
-        const gap=playerProximity(p,o,p.car>=0);
+        const gap=playerProximity(p,o,p.car>=0?this.cars[p.car].t:false);
         n=cometSplash(gap.distance);
         if(!n||!visible(gap.point,gap.radius))continue
       }
@@ -399,7 +402,7 @@ export class Match{
       const {t,target,car}=this.ray(s.o,d,step,s.owner);
       if(t<step||--s.life<=0){
         const g=gear[s.gun];
-        this.blast(at(s.o,d,Math.max(0,t-.06)),g[10],g[5],s.owner,s.gun,s.id,-1,s.electric?target:null,car);
+        this.blast(at(s.o,d,Math.max(0,t-.06)),g[10],g[5],s.owner,s.gun,s.id,-1,s.electric?target:null,car,target);
         return false
       }
       s.o=at(s.o,d,t);return true

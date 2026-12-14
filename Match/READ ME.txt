@@ -1,8 +1,13 @@
-BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 09
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 10
 =======================================================================
 
 Extract the whole folder before you start. Leave the console window open.
 Use a fresh launcher for this build. An older match will keep its old rules.
+
+All six characters are 6.5% larger on foot. They still share 250 HP and the
+same movement speed. Hit regions follow the head, torso, arms, legs and feet.
+The browser smooths remote movement and small corrections from the host.
+Use a new online invite so both players load the updated game and server.
 
 Host online.cmd             Invite friends over the internet.
 Host online with bots.cmd   Invite friends and add six bots.

@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../Match/game.mjs';
+import {hitVolumes} from '../Match/public/hit-rig.mjs';
 import {
   K,HP,DT,gear,player,makeCar,motion,combatStep,fireMode,cone,eye,look,predictComet,
   playerProximity,cometSplash,COMET_SPEED,COMET_GRAVITY
@@ -145,7 +146,9 @@ test('ground impacts measure distance to the foot capsule and stop at the three-
   const {m,p,target}=range();p.z=12;
   const samples=[[0,79],[.5,79],[1.75,45],[3,11],[3.01,0]];
   const victims=samples.map(([d,expected])=>{
-    const q=target(Math.sqrt((d+.345)**2-.345**2),0);
+    const q=target(0,0);q.a=0;
+    const toe=hitVolumes(q).filter(v=>v.zone==='foot').sort((a,b)=>a.b[0]-b.b[0])[0];
+    q.z=-toe.b[2];q.x=-toe.b[0]+Math.sqrt((d+toe.r)**2-toe.b[1]**2);
     close(playerProximity(q,[0,0,0]).distance,d);assert.equal(cometSplash(d),expected);
     return q
   });

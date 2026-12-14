@@ -17,6 +17,39 @@ const root=fileURLToPath(new URL('public/',import.meta.url));
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.jpg':'image/jpeg','.hdr':'image/vnd.radiance','.txt':'text/plain','.ttf':'font/ttf','.svg':'image/svg+xml'};
 const defaultBots=6;
 const compress=promisify(gzip);
+// Keep action edges in order. When multiple frames arrive together, don't
+// spend the rest of a match playing a backlog of identical held controls.
+export function enqueueInput(q,input){
+  if(q.length>=3){
+    const repeated=q.findIndex((c,i)=>i>0&&c.k===q[i-1].k);
+    if(repeated!==-1)q.splice(repeated-1,1);
+    else if(q.length>=8)q.shift()
+  }
+  q.push(input)
+}
+// Only the owner needs the full prediction/reload state. Everyone else
+// needs the public pose, status, equipment and scoreboard.
+function remotePose(p){
+  const {id,name,lookId,x,y,z,a,vx,vy,vz,hp,car,gun,down,shield,kills,deaths,
+    duck,floor,slide,gait,stance,air,landing,climb,load,loadSpan,shell,shellSpan,
+    preparing,tersla,slow,slowPct,rideYaw,lean}=p;
+  return {id,name,lookId,x,y,z,a,p:p.p,vx,vy,vz,hp,car,gun,down,shield,kills,deaths,
+    duck,floor,slide,gait,stance,air,landing,climb,load,loadSpan,shell,shellSpan,
+    preparing,tersla,slow,slowPct,rideYaw,lean}
+}
+export function browserSnapshot(game,viewer,recover=false){
+  const frame=game.snapshot(recover,viewer);
+  frame.people=frame.people.map(p=>p===viewer?p:remotePose(p));
+  if(!recover){
+    // The old five-second refresh serialized all 335 vehicles at once.
+    // Refresh one hundredth per packet, in addition to ordinary deltas.
+    for(let i=Math.floor(game.tick/3)%100;i<game.cars.length;i+=100){
+      const c=game.cars[i];
+      if(!frame.cars.includes(c))frame.cars.push(c)
+    }
+  }
+  return frame
+}
 export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=false,room=crypto.randomBytes(online?16:6).toString('hex')}={}){
   if(online&&bind!=='127.0.0.1')throw new Error('Online mode only listens on loopback.');
   const access=online?onlineAccess(room):null;
@@ -68,6 +101,7 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
       if(!state.id){
         if(msg?.type!=='join'||msg.room!==room||msg.version!==1||clients.size>=16)return sock.close(1008,'Check room code, client version or capacity');
         let name=String(msg.name||'').replace(/[^A-Za-z0-9 _.-]/g,'').trim().slice(0,15)||'Runner';
+        state.smooth=msg.sync===2;
         state.id=game.add(name,false,msg.tool,msg.lookId).id;clients.set(sock,state);
         if(clients.size===1)for(let i=0;i<bots;i++)game.add(['Nova','Jett','Milo','Zia','Rush','Alba','Len','Iris'][i]+' [AI]',true);
         sock.send(JSON.stringify({type:'hello',id:state.id,invite:online?access.link:req.socket.remoteAddress==='127.0.0.1'?invite:'',bots}));
@@ -78,8 +112,7 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
       if(viewTick!==undefined&&(!Number.isSafeInteger(viewTick)||viewTick<0||viewTick>game.tick))return;
       if(!Number.isSafeInteger(seq)||seq<=state.seq||!Number.isInteger(k)||k<0||k>32767)return;
       state.last=performance.now();state.seq=seq;
-      if(state.q.length>=8)state.q.shift();
-      state.q.push({seq,k,a:a%(2*Math.PI),p:clamp(p,-1.48,1.48),viewTick})
+      enqueueInput(state.q,{seq,k,a:a%(2*Math.PI),p:clamp(p,-1.48,1.48),viewTick})
     });
     const reset=setInterval(()=>{rate=0},1000);sock.once('close',()=>clearInterval(reset));
   });
@@ -100,8 +133,11 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
       }
       game.step(commands);
       if(game.tick%3===0){
-        for(let [s,c] of clients)if(s.readyState===1&&s.bufferedAmount<200000){
-          let state=game.snapshot(game.tick%300===0,game.people.get(c.id));
+        for(let [s,c] of clients)if(s.readyState===1){
+          if(s.bufferedAmount>=200000){c.recover=true;continue}
+          const viewer=game.people.get(c.id);
+          const state=c.smooth?browserSnapshot(game,viewer,c.recover):game.snapshot(game.tick%300===0||c.recover,viewer);
+          c.recover=false;
           s.send(JSON.stringify(state,(_,v)=>typeof v==='number'?Math.round(v*100000)/100000:v))
         }
         game.flush()

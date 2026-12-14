@@ -16,7 +16,7 @@ test('a new practice launch keeps an existing match alive and finds a free port'
     assert.notEqual(old.port,fresh.port);assert.notEqual(old.room,fresh.room);
     for(const server of [old,fresh]){
       const page=await fetch(server.url);
-      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 09/)
+      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 10/)
     }
   }finally{fresh?.close();old.close()}
 });
@@ -110,7 +110,7 @@ test('Dash, Launch, Barricade have separate effects and cooldowns',()=>{
   }
 });
 test('ideal close-range TTK against the universal HP pool with actual fire loop',()=>{
-  for(let [gun,target] of [[0,1],[1,1.1],[2,.9],[3,1.67],[4,1.33],[7,1.2],[8,1.33],[9,1.29],[10,1.21]]){
+  for(let [gun,target] of [[0,1],[1,1.1],[2,.9],[3,1.67],[4,1.11],[7,1.2],[8,1.28],[9,1.29],[10,1.21]]){
     const m=arena(),p=m.add('Sol'),q=m.add('Wave');
     Object.assign(p,{x:0,z:10,gun,ammo:gear[gun][2],ads:1,shield:0});
     Object.assign(q,{x:0,z:8,shield:0});

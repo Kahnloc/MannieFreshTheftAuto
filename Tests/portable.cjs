@@ -16,8 +16,11 @@ p.stdout.on('data',async b=>{
     for(const asset of ['/','/client.mjs','/match-keys.mjs','/touch.mjs','/touch.css','/art/mobile/shops.jpg','/art/mobile/port-reflection.jpg','/art/vector.glb','/art/motor0.glb','/art/motor8.glb','/handling.mjs','/frags.mjs','/orbs.mjs',...[9,10,11,12].flatMap(i=>['/art/motor'+i+'.glb','/art/v'+i+'.glb']),'/art/shops.jpg','/art/homes.jpg','/art/weave_n.jpg','/motion-data.mjs','/charge.mjs','/damage.mjs','/finish.mjs','/art/v7.glb','/art/female.glb',...Array.from({length:11},(_,i)=>['/art/kit'+i+'.glb','/art/mobile/kit'+i+'.glb']).flat(),'/lib/three.js','/art/anton.ttf','/art/sky.hdr','/architecture.mjs','/coast.mjs','/glazing.mjs','/optics.mjs','/grove.mjs','/pavement.mjs','/plaza.mjs','/strand.mjs','/art/sand.jpg','/art/sand_n.jpg','/art/sand_r.jpg','/terrace.mjs','/retail.mjs','/art/port-reflection.jpg','/art/lobbies.jpg','/art/brick.jpg','/art/brick_n.jpg','/art/brick_r.jpg','/environment.mjs','/effects.mjs','/cast.mjs',...[0,1,2,3,4,5].flatMap(i=>['/art/cast'+i+'.glb','/art/mobile/cast'+i+'.glb','/art/portrait'+i+'.jpg']),'/blast.mjs','/credits.txt']){
       const res=await fetch(new URL(asset,u));assert(res.ok);assert((await res.arrayBuffer()).byteLength>500)
     }
+    for(const file of ['hit-rig.mjs','net-motion.mjs']){
+      const res=await fetch(new URL('/'+file,u));assert(res.ok);assert((await res.text()).includes('export'))
+    }
     socket=new WebSocket('ws://'+u.host+'/play');
-    socket.onopen=()=>socket.send(JSON.stringify({type:'join',version:1,name:'Preview',room:u.hash.slice(1)}));
+    socket.onopen=()=>socket.send(JSON.stringify({type:'join',version:1,sync:2,name:'Preview',room:u.hash.slice(1)}));
     socket.onmessage=({data})=>{
       let m=JSON.parse(data);
       if(m.type==='state'&&m.tick>=6){

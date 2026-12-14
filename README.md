@@ -2,9 +2,16 @@
 
 An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
 
-## Playtest 09
+## Playtest 10
 
-Start a fresh match and look for **PLAYTEST 09** in the lobby. An older host will keep its previous rules.
+Start a fresh match and look for **PLAYTEST 10** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.
+
+- All six characters are 6.5% larger on foot. A little extra sky light separates distant silhouettes from the street. The scale stays fixed at all distances. Riders keep their seat fit and first-person hands keep their camera rig.
+- The server checks fourteen body regions from the animated joints, including crouched, sliding and airborne poses. Arms and boots count as regular hits. Only the head gives critical damage on eligible profiles. Cosmetic flinches do not move the critical zone. Characters still share the same 250 HP and movement speed, following the all-round role of the [Medium build](https://www.thefinals.wiki/wiki/Builds). The scale is a Port Sol tuning choice.
+- The browser now draws other players between timestamped snapshots, corrects small local errors gradually and interpolates local movement between simulation ticks. Vehicle refreshes are spread across five seconds. Large teleports, vehicle transitions and respawns reset smoothing.
+- The balance pass changes range, spread, recovery, timings and damage across the eleven profiles. **Meridian** now deals 42 at full damage. **Breaker** keeps a fixed pattern while moving and full pellet damage through 20 metres. **Halo** fires sooner but a critical hit does 227.5, leaving a full-health target alive. Slow follow-up hits can count toward the same damage number.
+
+### Returning controls and equipment
 
 - Tap **C** to toggle crouch. Press either **Shift** key to clear the toggle immediately, even while stationary. Holding Shift prevents C from latching. At sprint speed C still slides, then you stand. Either **Ctrl** key crouches while held independently of the toggle.
 - All eleven equipment slots use individually textured 3D models with smaller mobile versions. First person, other players and street pickups share the same art. The in-world LCD has been removed. The HUD shows your remaining rounds. View the [asset credits](CREDITS.md) for each slot.
@@ -102,7 +109,7 @@ The opening **Comet** pickup is within reach of the first player's crosswalk spa
 
 The starting **Tempest is hitscan**. An instant trace and surface effects show each resolved shot. The two travelling profiles are Sunburst and Comet, which have visible trails and an in-flight indicator. The lower right of the HUD identifies the current mode and delivery. The sight shows the central aim direction. Spread still applies when moving, firing a sustained sequence or firing from the hip.
 
-The browser responds to fire locally, then uses the host's results for damage, hit indicators, impacts and eliminations. Hitscan can check up to 150 ms of previous player poses to account for network delay. Hits against the same target in a short sequence accumulate into one number. Reloads can be interrupted with a fresh click if rounds remain. Swap and reload states stay synchronized, and switching weapons preserves their separate cooldowns.
+The browser responds to fire locally, then uses the host's results for damage, hit indicators, impacts and eliminations. Hitscan uses the displayed tick with up to 250 ms of player pose history, including interpolation time. Cover, spawn protection, life changes and travelling projectiles stay live. Hits against the same target in a short sequence accumulate into one number. Reloads can be interrupted with a fresh click if rounds remain. Swap and reload states stay synchronized, and switching weapons preserves their separate cooldowns.
 
 All competitors use the same health and movement values. Practice bots choose between human and AI opponents, use cover and pickups, flank, evade traffic and use their abilities. They fight on foot. Civilian vehicles drive separately.
 
@@ -170,11 +177,15 @@ Timing tests use the server's firing loop with a stationary 250 HP target, full 
 | Monsoon | Heavy automatic | 1.200 |
 | Echo | Burst | 1.217 |
 | Torque | Hand cannon | 1.300 |
-| Meridian | Marksman | 1.333 |
-| Halo | Precision | 1.333 |
+| Meridian | Marksman | 1.117 |
+| Halo | Precision | 1.283 |
 | Breaker | Scatter | 1.667 |
 | Comet | Three direct impacts | 1.700 |
-| Sunburst | Blast projectile | Depends on travel and splash |
+| Sunburst | Two direct impacts | 0.933 |
+
+The full-damage and cadence references are the community game data for [Vista](https://www.thefinals.wiki/wiki/V9S), [Tempest](https://www.thefinals.wiki/wiki/AKM), [Rush](https://www.thefinals.wiki/wiki/M11), [Breaker](https://www.thefinals.wiki/wiki/Model_1887), [Meridian](https://www.thefinals.wiki/wiki/LH1), [Monsoon](https://www.thefinals.wiki/wiki/M60), [Halo](https://www.thefinals.wiki/wiki/SR-84), [Torque](https://www.thefinals.wiki/wiki/R.357), [Echo](https://www.thefinals.wiki/wiki/FAMAS) and [Comet](https://www.thefinals.wiki/wiki/CL-40). Falloff and handling are tuned to the longer streets here. Sunburst stays a three-round pickup with 125 direct damage, a different role from the [single-charge gadget](https://www.thefinals.wiki/wiki/RPG-7).
+
+Run `node --test Tests/posed-combat.test.mjs Tests/net-motion.test.mjs` for the range, pose, interpolation and rolling refresh checks. With Playwright and Chrome installed, `node Tests/rig-preview.cjs` captures six poses and sights at 12, 30 and 55 metres. `node Tests/latency-client.cjs` tests two clients with delayed, uneven messages and replaces rendering with a position recorder to isolate network behaviour. Use `node Tests/latency-client.cjs --render` to run both WebGL scenes as well.
 
 ## Unreal client
 

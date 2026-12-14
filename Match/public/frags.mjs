@@ -1,6 +1,6 @@
 // Match-owned timed orbs. The preview runs the same 60 Hz collision step
 // locally up to first contact. Only the match awards damage and credit.
-import {DT,look,eye,height,sceneRay,carSurface} from './sim.mjs';
+import {DT,look,height,sceneRay,carSurface,playerRay,playerProximity} from './sim.mjs';
 import {fleet,clamp,isBike} from './city.mjs';
 // Game-world tuning. The damage bands are published, the arcs and timing
 // are our own estimates. One tick is 1/60 of a second.
@@ -11,7 +11,8 @@ function start(p,underhand){
   const speed=underhand?frag.short:frag.speed;
   const pitch=p.p+(underhand?frag.shortBias:frag.pitchBias)*Math.cos(p.p);
   const v=look(p.a,pitch).map(x=>x*speed);
-  return {owner:p.id,o:[p.x,eye(p),p.z],v,life:frag.life}
+  // Keep the hand release below the raised camera and preserve both arcs.
+  return {owner:p.id,o:[p.x,p.y+(p.duck?.94:1.59),p.z],v,life:frag.life}
 }
 
 // Swept sphere against an expanded box in the object's frame. Carry the
@@ -50,8 +51,19 @@ function sweep(f,w,cars,people,dt){
     const g=fleet[c.t];box(c.x,c.z,g[5]/2,g[6]/2,0,g[7],'vehicle',c.a)
   }
   for(const p of people){
-    if(p.down||p.car>=0||p.id===f.owner||Math.abs(p.x-x)>1.2||Math.abs(p.z-z)>1.2)continue;
-    box(p.x,p.z,.32,.32,p.y,p.y+height(p),'player')
+    if(p.down||p.id===f.owner||Math.abs(p.x-x)>1.8||Math.abs(p.z-z)>1.8)continue;
+    const bike=p.car>=0?cars[p.car].t:false;
+    if(bike!==false&&!isBike(bike))continue;
+    const length=Math.hypot(dx,dy,dz);
+    if(length<1e-9)continue;
+    const dir=[dx/length,dy/length,dz/length];
+    const hit=playerRay(p,f.o,dir,t*length,bike,R);
+    if(!hit)continue;
+    const centre=f.o.map((value,i)=>value+dir[i]*hit.t);
+    const {point}=playerProximity(p,centre,bike);
+    const n=centre.map((value,i)=>value-point[i]),size=Math.hypot(...n);
+    if(size<1e-8||n[0]*dx+n[1]*dy+n[2]*dz>=0)continue;
+    normal=n.map(v=>v/size);t=hit.t/length;surface='player'
   }
   f.o=[x+dx*t,y+dy*t,z+dz*t];
   return {t,normal,surface}

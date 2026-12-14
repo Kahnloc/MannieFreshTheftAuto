@@ -18,14 +18,7 @@ export function feel(gun){
   const [zoom,back,pitch,settle,dip,roll]=presentation[gun];
   return {zoom,back,pitch,settle,dip,roll}
 }
-export function reloadCycle(p){
-  if(!p.load)return 0;
-  const span=p.shellSpan||p.loadSpan||gear[p.gun][4];
-  const f=Math.min(1,(p.shell||p.load)/span);
-  const pulse=Math.sin(Math.PI*f);
-  if(p.gun===6)return .22+.78*pulse;
-  return Math.pow(pulse,p.gun===7||p.gun===5?.54:.79)
-}
+export {reloadPose as reloadCycle} from './hit-rig.mjs';
 
 // A trajectory hint uses the host integrator and the last replicated poses.
 // Never extrapolate an opponent's movement, snap the aim, or award a hit.
@@ -89,4 +82,3 @@ export function arcGuide(canvas){
     return marker
   }
 }
-
