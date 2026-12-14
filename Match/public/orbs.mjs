@@ -63,6 +63,53 @@ export function orb(painted){
   return obj
 }
 
+// Small paired versions of the Port Sol shell, shared by the browser
+// pickup and the offline city bake. The label faces the viewing player.
+export function refillPair(){
+  const pair=new T.Group(),gold=new T.MeshStandardMaterial({color:0xffba16,roughness:.33,metalness:.25,emissive:0x542200});
+  for(const side of [-1,1]){
+    const item=new T.Group();item.add(new T.Mesh(shell,gold));
+    for(const s of [-1,1]){
+      const lid=new T.Mesh(cap,graphite);lid.scale.y=s;item.add(lid)
+    }
+    item.rotation.z=side*-.17;item.position.x=side*.182;item.scale.setScalar(2.18);
+    pair.add(item)
+  }
+  return pair
+}
+export function drawRefills(scene,w,painted){
+  const tex=painted((ctx,width,height)=>{
+    ctx.fillStyle='#10151e';ctx.beginPath();ctx.roundRect(3,3,width-6,height-6,20);ctx.fill();
+    ctx.strokeStyle='#ffbe20';ctx.lineWidth=6;ctx.stroke();
+    ctx.fillStyle='#ffbe20';ctx.font='900 78px Arial';ctx.fillText('+2',18,92);
+    ctx.fillStyle='white';ctx.font='900 48px Arial';ctx.fillText('FRAGS',122,82)
+  },320,128);
+  const plate=new T.SpriteMaterial({map:tex,depthWrite:false,toneMapped:false});
+  const band=new T.RingGeometry(.57,.625,36);
+  const accent=new T.MeshBasicMaterial({color:0xffbf26,toneMapped:false,side:T.DoubleSide});
+  const sample=refillPair(),pool=[];
+  return (camera,time,missing,live)=>{
+    let used=0;
+    for(let i=0;live&&i<w.refills.length;i++){
+      const [x,z,y]=w.refills[i],d=(camera.position.x-x)**2+(camera.position.z-z)**2;
+      if(d>75*75||missing['frag'+i])continue;
+      if(!pool[used]){
+        const root=new T.Group(),pair=sample.clone(),tag=new T.Sprite(plate),ring=new T.Mesh(band,accent);
+        ring.rotation.x=-Math.PI/2;
+        root.add(pair,tag,ring);scene.add(root);pool.push({root,pair,tag,ring})
+      }
+      const {root,pair,tag,ring}=pool[used++];
+      root.position.set(x,y+.049,z);root.visible=true;
+      pair.position.y=.78+.068*Math.sin(time*3.1+i);
+      pair.quaternion.copy(camera.quaternion);pair.rotateZ(.08*Math.sin(time*2.7));
+      tag.position.y=pair.position.y+.47;
+      const size=Math.min(2.65,.86+Math.sqrt(d)*.036);
+      tag.scale.set(size,.4*size,1);ring.scale.setScalar(1+.064*Math.sin(time*4))
+    }
+    for(let i=used;i<pool.length;i++)pool[i].root.visible=false
+  }
+}
+
 export function worldOrbs(scene,painted){
   const sprites=painted((ctx,w,h)=>{
     const g=ctx.createRadialGradient(32,32,0,32,32,32);

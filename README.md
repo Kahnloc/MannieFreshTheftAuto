@@ -2,9 +2,20 @@
 
 An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
 
-## Playtest 07
+## Playtest 09
 
-Start a fresh match and look for **PLAYTEST 07** in the lobby. The updated host supplies the physics for every browser in the room.
+Start a fresh match and look for **PLAYTEST 09** in the lobby. An older host will keep its previous rules.
+
+- Tap **C** to toggle crouch. Press either **Shift** key to clear the toggle immediately, even while stationary. Holding Shift prevents C from latching. At sprint speed C still slides, then you stand. Either **Ctrl** key crouches while held independently of the toggle.
+- All eleven equipment slots use individually textured 3D models with smaller mobile versions. First person, other players and street pickups share the same art. The in-world LCD has been removed. The HUD shows your remaining rounds. View the [asset credits](CREDITS.md) for each slot.
+- The browser uses dedicated first-person poses on all eleven models. Each close-up has its own wrist angles, glove fit, sleeve framing and reload motion. Press **V** to switch to the full-body view.
+- Walk through a gold **+2 FRAGS** pickup to restore up to two grenades, capped at three. Full players leave it for someone else. Gold plus signs on the minimap mark available pickups. Each of the 208 shared sites returns ten seconds after collection. Look near the crosswalk to the right of the starting position at Sol Plaza.
+- Click the portrait by your callsign to choose Cruz, Jade, Miles, Rae, Stone or Noa. The browser remembers the choice and the room sees it after every respawn. All six use the same movement and 250 HP. The new models and wardrobe are in the browser client. The uncompiled native project retains the earlier character meshes.
+
+### Vehicle impacts and explosions
+
+- A fresh car takes **three direct hits** from Comet or Sunburst to destroy. A fresh motorcycle takes **two**. Both launchers count toward the same total. Splash and crashes keep their previous damage, so a damaged vehicle can go down earlier. Start a new host to get these rules.
+- Comet has a short amber flash and a curved smoke trail. Sunburst has a longer flame and a denser wake. Wrecks throw sparks through the expanding fireball, then burn and cast flickering light on the road.
 
 - Parked and occupied vehicles can slide, turn and push one another through a pileup. A corner hit can spin a car. Traffic brakes and tries to return to its lane. The previous damage cap still applies.
 - Bins, parking meters, hydrants and streetlights break away from their mounts. The server records 3,072 of these objects and sends each change to the room. After 28 seconds an object can return once the original spot is clear. Fallen props are visual debris. Buildings, large trees and fixed scenery stay in place.
@@ -13,7 +24,7 @@ Start a fresh match and look for **PLAYTEST 07** in the lobby. The updated host 
 
 ### Grenade reference and measurements
 
-The damage curve follows Embark's published [165 maximum damage](https://www.reachthefinals.com/patchnotes/12-00), [2.75 m and 5.5 m radii](https://www.reachthefinals.com/patchnotes/900) and [linear falloff](https://www.reachthefinals.com/patchnotes/340). Ground bursts measure distance to the nearest height on the player's vertical centre line. A target at 4.125 m takes 83 damage after rounding. Cover blocks the blast. The game keeps three charges per life and no recharge timer.
+The damage curve follows Embark's published [165 maximum damage](https://www.reachthefinals.com/patchnotes/12-00), [2.75 m and 5.5 m radii](https://www.reachthefinals.com/patchnotes/900) and [linear falloff](https://www.reachthefinals.com/patchnotes/340). Ground bursts measure distance to the nearest height on the player's vertical centre line. A target at 4.125 m takes 83 damage after rounding. Cover blocks the blast. Each life starts with three charges. Only pickups restore charges before respawn.
 
 The two throws, preview and delayed burst follow the [community description of in-game grenades](https://www.thefinals.wiki/wiki/Grenades). The 2.5-second timer, flight parameters and bounce strengths are Breakline estimates. The guide ends at the first contact or at the burst if it happens in midair. A wall redirects the throw more sharply than a vehicle or runner. Ground impacts turn into shorter hops and then a roll. Contact itself deals no damage.
 
@@ -120,11 +131,15 @@ Touch devices default to **Touch** and Performance graphics. For the widest fiel
 
 ## Controls
 
+In desktop Chrome, click **Enter Match** or **Resume** to start fullscreen play with shortcut protection. [Chrome's Keyboard Lock API](https://developer.chrome.com/docs/capabilities/web-apis/keyboard-lock) requires the game to request fullscreen. Pressing F11 alone leaves the [Chrome close shortcuts](https://support.google.com/chrome/answer/157179?hl=en) active. During gameplay the client requests W, A, S, D and R. It releases them on pause or disconnect. Press **Esc** to reach the menu before intentionally closing the window.
+
+To play in a window, turn off **Fullscreen shortcut protection** under **Controls**. Hold **Z** instead of Ctrl when playing in a window, over a plain HTTP LAN address or in a browser without keyboard capture. This avoids Ctrl+W and Ctrl+Shift+W. During active desktop play the game also requests a browser leave warning. Choose **Cancel** to stay if one appears. Browser support for the warning varies.
+
 | Input | Action |
 | --- | --- |
 | WASD, mouse | Move or drive, look |
-| Shift + forward | Sprint |
-| C | Crouch, slide at sprint speed |
+| Either Shift | Clear toggled crouch immediately. Hold while moving forward to sprint. |
+| Ctrl or Z (hold) / C (toggle) | Crouch. Either mode starts a slide at sprint speed. Z is the windowed browser shortcut. |
 | Space | Jump, vault low obstacles, handbrake |
 | Left mouse, right mouse | Fire, aim or free look while driving |
 | R, Q | Reload, swap carried weapons |
@@ -139,7 +154,7 @@ The match continues during the menu. Blue map markers represent vehicles, red ma
 
 ## What to test
 
-The city covers 1,500 × 2,000 metres. Spawns cluster around the centre, then follow the action when the group moves. Buildings are solid facades. Port Sol has roads, alleys, plazas, jump pads, low cover, vegetation, 322 pickups and 335 vehicle slots across thirteen models. The 187 traffic vehicles follow crossing lanes with alternating priority. The other 148 start parked. Take over moving traffic with E. Occupied player vehicles cannot be stolen. Crashes use relative impact speed and vehicle mass. Direct hits and blasts can damage the front, rear and both sides. Damage reduces acceleration, traction and steering. At 10% durability or lower, a surviving vehicle burns for up to eight seconds. Press E to escape. A wreck is replaced after twelve seconds. Driving uses a kinematic arcade model with speed-dependent steering, lateral slip, braking, bike lean and impact response. Traffic follows fixed streets and wraps at the bounds. Dents, cracked glass and wheel damage approximate the four replicated panel values. This is not a soft-body simulation. There are no pedestrians, interiors or building destruction.
+The city covers 1,500 × 2,000 metres. Spawns cluster around the centre, then follow the action when the group moves. Buildings are solid facades. Port Sol has roads, alleys, plazas, jump pads, low cover, vegetation, 322 weapon pickups, 208 grenade refills and 335 vehicle slots across thirteen models. The 187 traffic vehicles follow crossing lanes with alternating priority. The other 148 start parked. Take over moving traffic with E. Occupied player vehicles cannot be stolen. Crashes use relative impact speed and vehicle mass. Direct hits and blasts can damage the front, rear and both sides. Damage reduces acceleration, traction and steering. At 10% durability or lower, a surviving vehicle burns for up to eight seconds. Press E to escape. A wreck is replaced after twelve seconds. Driving uses a kinematic arcade model with speed-dependent steering, lateral slip, braking, bike lean and impact response. Traffic follows fixed streets and wraps at the bounds. Dents, cracked glass and wheel damage approximate the four replicated panel values. This is not a soft-body simulation. There are no pedestrians, interiors or building destruction.
 
 All players have 250 HP, a 6.6 m/s sprint, the same movement and the same initial weapons. No class-specific stats. Dash gives a brief directional burst, Launch adds height, and Barricade creates cover for eight seconds when space allows. First shot or vehicle entry ends the two-second spawn shield. Healing starts after nine seconds without damage. Eliminations trigger a roughly three-second respawn. Play continues indefinitely. There is a 16-human connection limit, with optional bots, intended for small friend groups. That limit is not a measured capacity guarantee.
 
@@ -184,16 +199,23 @@ Special 0 selects Dash, 1 selects Launch, 2 selects Barricade, 3 selects Springb
 
 ## Project and verification
 
+- The playtest includes the prepared GLBs. To regenerate the eleven props, use Node 24 with `sharp` and `meshoptimizer` 0.24.0 and run `node Tools/collection.mjs --fetch`. Source art from the [Objaverse collection](https://huggingface.co/datasets/allenai/objaverse) is cached under `.work/props09` and checked against `Tools/port-collection.json`. Future runs can omit `--fetch`. Use `node Tools/bake.mjs` to update the Unreal data afterwards.
+- Run `node Tests/collection-preview.cjs` with or without `--mobile` for a studio lineup. Run `node Tests/collection-client.cjs` to inspect both camera fields of view for all eleven slots in Chrome.
+- `node --test Tests/hand-fit.test.mjs` checks glove contact on the desktop and mobile models, reticle clearance and sleeve framing and arm continuity through reloads. Run `node Tests/hand-preview.cjs eye eye-aim-cruz body-reverse eye-load eye-orb body-wide-moving body-wide-load` for close-ups in `.work/fit-*.jpg`.
+
+- The character models and portraits ship with the game. To rebuild them, use Node 24 with `sharp`, plus the `web` directory from the [pinned VRM Avatar Maker revision](https://github.com/ffunch/vrm-avatar-maker/tree/1435345c66da752e0e7a3b6cbae2c09bb1766c98/web). Run `node Tools/street-cast.mjs path/to/web` and then `node Tests/cast-preview.cjs --cards` with Playwright and Chrome. The builder verifies the library files before loading them.
+- `node Tests/cast-client.cjs` checks character selection, hold and toggle crouch, and an automatic refill in Chrome. It also captures the staged group portrait and third-person view. `node Tests/touch-client.cjs` exercises the picker on phone layouts and three players sharing one local room.
+
 - `Match/public/city.mjs` defines the city and collision layout. `sim.mjs` defines mobility and the damage profiles. `Match/game.mjs` and `server.mjs` handle simulation and private rooms.
 - `node Tools/bake.mjs` generates the native layout, mesh sections, UVs, textures and poses under `Content/City` and `Content/ArtSources` from the checked-in WebGL art. Rebuild these after editing models, geometry, equipment or handling. `Tools/prepare-art.cjs` and `Tools/concept.mjs` are optional conversion scripts for the original downloads. They use meshoptimizer 0.24 and sharp.
 - `node --test Tests/*.test.mjs` runs layout, camera, motion, combat, bot and loopback multiplayer tests. Run `node --test Tests/bot-attention.test.mjs` to compare stationary and strafing targets across 80 trials each. Run `node Tests/bots.test.mjs --traffic` for the extended practice simulation.
 - `Tools/motion.mjs`, `Tools/fronts.cjs` and `Tools/tevy.cjs` are optional offline imports for the animation library, facade photos and compressed models. Pass the extracted directory as the first argument. See the scripts and [credits](CREDITS.md) for filenames and sources. All generated content needed for play is included.
 - `node Tests/fleet-preview.cjs` renders the new vehicles using the game renderer and lighting maps. `node Tests/launcher-client.cjs` checks Comet, grenades, cancellation and charges in Chrome.
 - The new vehicle sources and license notes are in [CREDITS.md](CREDITS.md). Optional import tools are `Tools/mercedes.mjs`, `Tools/berlinetta.mjs` and `Tools/bikes.mjs`. After importing, run `node Tools/motor-lod.mjs` with meshoptimizer available before the normal city bake. All finished models are included.
+- `node Tests/visual-effects.cjs --launchers` stages both launchers and a wreck in the local Chrome renderer and saves close-ups in `Dist`. `node --test Tests/damage.test.mjs Tests/launch-fx.test.mjs` checks direct hits, splash, prediction, effect cleanup and the particle limits.
 - `node Tests/vehicles-client.cjs` checks the thirteen detailed vehicles through five damage and restoration cycles each. `node Tests/charge-client.cjs` captures the first-person, full-body and remote Tersla effects.
 - `node Tests/spring-client.cjs` checks the ground reset, airborne reserve, double relaunch, slide bonus and recharge. `node Tests/tersla-client.cjs` checks both sides of a Tersla hit in Chrome.
 - `node Tests/screen.cjs --settings --actions --pair` exercises graphics settings, driving and two clients. `node Tests/combat-client.cjs` checks predicted shots, confirmations, reloading, travel and explosions. These require Playwright and local Chrome. The screen test saves review images in .work.
 - `python Tests/check-unreal.py` checks the native data and simulates material graph creation with a mock API. A real engine build and gameplay test remain necessary for native release.
 - `Tools/Playtest.ps1` verifies or obtains the official Node Windows runtime and builds the portable ZIP. A source checkout without that binary can also use an installed Node 24 with `node Match/server.mjs --lan --bots=0 --open`.
 - [Asset and software credits](CREDITS.md). The game is an independent prototype with original gameplay code and licensed art. The commercial games' source code, maps and art are not included.
-

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../Match/game.mjs';
-import {fleet} from '../Match/public/city.mjs';
+import {fleet,isBike} from '../Match/public/city.mjs';
 import {DT,HP,K,carSize,carSurface,damageStage,makeCar,motion} from '../Match/public/sim.mjs';
 
 const input=(k=0,a=0,p=0)=>({k,a,p});
@@ -246,4 +246,31 @@ test('a nearby wreck is cleared when traffic respawns outside the normal update 
   m.flush();run();
   assert.equal(m.snapshot(false,viewer).cars[0].down,0);assert(c.z>490);
   m.flush();run(3);assert.equal(m.snapshot(false,viewer).cars.length,0)
+});
+
+test('direct Comet and Sunburst hits break cars in three and motorcycles in two, including mixed hits',()=>{
+  for(const [t,spec] of fleet.entries())for(const order of [[5,5,5],[6,6,6],[5,6,5],[6,5,6]]){
+    const {m,cars:[c]}=lot([[0,-3,0,t]]);
+    const limit=isBike(t)?2:3;
+    for(let i=0;i<limit;i++){
+      const gun=order[i];
+      m.shots.push({id:i+1,owner:0,gun,o:[0,.64,0],v:[0,0,-43],life:20});
+      for(let j=0;j<12&&m.shots.length;j++)m.projectiles();
+      assert.equal(m.shots.length,0,spec[0]);
+      assert.equal(c.hp,Math.max(0,spec[8]-Math.ceil(spec[8]/limit)*(i+1)),spec[0]);
+      assert.equal(Boolean(c.down),i+1===limit,spec[0]);
+      assert.equal(events(m,'armor').length,i+1);
+      assert.equal(events(m,'boom').filter(e=>e.vehicle===0).length,i+1===limit?1:0)
+    }
+  }
+});
+test('a launcher impact only applies the direct amount to the contacted vehicle',()=>{
+  for(const gun of [5,6]){
+    const {m,cars:[target,side]}=lot([[0,-3,0,0],[2.15,-3,0,0]]);
+    m.shots.push({id:99,owner:0,gun,o:[0,.64,0],v:[0,0,-43],life:20});
+    for(let j=0;j<12&&m.shots.length;j++)m.projectiles();
+    assert.equal(target.hp,360);
+    assert(side.hp>490&&side.hp<540);
+    assert.equal(events(m,'armor').filter(e=>e.id===0).length,1)
+  }
 });

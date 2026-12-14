@@ -45,7 +45,7 @@ async function main(){
   await simplifier.ready;
   for(let [key,slug] of Object.entries(models))if(process.argv.length<4||process.argv.slice(3).includes(key))await convert(key,slug);
   if(process.argv.length>=4)return;
-  for(let n=0;n<11;n++)fs.copyFileSync(dir+'/kit'+n+'.glb',out+'kit'+n+'.glb');
+  // The separate collection.mjs builder owns the eleven equipped props.
   for(let key of ['sky','env'])fs.copyFileSync(dir+'/'+key+'.hdr',out+key+'.hdr');
 }
 main().catch(err=>{console.error(err);process.exitCode=1});

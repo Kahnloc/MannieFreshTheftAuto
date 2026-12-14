@@ -10,6 +10,49 @@ import {
 const press=(k=0,tilt=0,viewTick)=>({k,p:tilt,a:0,viewTick});
 const run=(n,fn)=>{for(let i=0;i<n;i++)fn(i)};
 const events=(m,type)=>m.events.filter(e=>e.type===type);
+
+test('an interrupted preview resumes only on a renewed hold, never on release or manual cancellation',()=>{
+  const m=new Match(718),p=m.add('Hold');
+  const send=(k,stale=false)=>m.step(new Map([[p.id,{k,stale,a:0,p:0}]]));
+  send(K.GRENADE);assert(p.preparing);
+  send(K.CANCEL,true);send(K.CANCEL,true);assert(!p.preparing);
+  send(K.GRENADE);assert(p.preparing);
+  send(K.CANCEL,true);send(0);
+  assert.equal(p.grenades,3);assert(!p.preparing);
+  send(K.GRENADE);send(K.GRENADE|K.SWAP);assert(!p.preparing);
+  send(K.CANCEL,true);send(K.GRENADE);send(0);
+  assert.equal(p.grenades,3);assert(!p.preparing);
+});
+
+test('connection stall stops crouching, then restores held keys without a second tap',async()=>{
+  const server=await host({port:0,bots:0}),socket=new WebSocket('ws://127.0.0.1:'+server.port+'/play');
+  const held=K.DUCK|K.SWAP;
+  let timeout;
+  try{
+    await new Promise((resolve,reject)=>{
+      timeout=setTimeout(()=>reject(new Error('stalled input check timed out')),5000);
+      socket.onopen=()=>socket.send(JSON.stringify({type:'join',room:server.room,version:1,name:'Hold'}));
+      socket.onerror=()=>reject(new Error('WebSocket failed'));
+      const send=(seq,bits)=>socket.send(JSON.stringify([seq,bits,0,0]));
+      let initial,seenDuck=false;
+      socket.onmessage=({data})=>{
+        try{
+          const s=JSON.parse(data);if(s.type!=='state')return;
+          const [p]=s.people;
+          if(p.seq===0){initial=p.gun;send(1,held)}
+          if(p.seq===1){
+            assert.notEqual(p.gun,initial);
+            if(p.duck)seenDuck=true;
+            else if(seenDuck)send(2,held);
+          }
+          if(p.seq===2){assert(p.duck);assert.notEqual(p.gun,initial);send(3,0)}
+          if(p.seq===3){assert(!p.duck);send(4,held)}
+          if(p.seq===4){assert(p.duck);assert.equal(p.gun,initial);resolve()}
+        }catch(e){reject(e)}
+      }
+    })
+  }finally{clearTimeout(timeout);socket.close();server.close()}
+});
 function range(gun=1,distance=12){
   const m=new Match(8405);
   // Keep a clear lane and no NPC or traffic timing in the handling tests.

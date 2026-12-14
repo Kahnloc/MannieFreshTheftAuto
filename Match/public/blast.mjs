@@ -56,12 +56,12 @@ const fragmentShader=`
     float shade=clamp(.31+uv.y*.55+uv.x*.21+flow.r+.86*n+.54*(cloud.b-.5),0.,1.);
     vec3 ash=mix(vec3(.017,.012,.014),vec3(.39,.359,.34),shade*shade)*(1.-soot*.66);
     ash=mix(ash,mix(vec3(.115,.077,.05),vec3(.56,.467,.356),shade),dust);
-    float hot=heat*(.88+depth*.8+n*1.4+grain*.37);
-    vec3 fire=mix(vec3(.65,.046,.003),vec3(3.4,.49,.026),smoothstep(.22,.76,hot));
-    fire=mix(fire,vec3(6.,2.28,.22),smoothstep(.72,1.06,hot));
+    float hot=heat*(.79+depth*.71+n*1.69+grain*.54);
+    vec3 fire=mix(vec3(.55,.021,.002),vec3(2.92,.235,.009),smoothstep(.22,.76,hot));
+    fire=mix(fire,vec3(6.,1.34,.08),smoothstep(.72,1.06,hot));
     fire=mix(fire,vec3(9.,5.7,2.1),smoothstep(1.,1.6,hot));
     vec3 col=mix(ash,fire,smoothstep(.25,.54,hot));
-    col+=vec3(.65,.084,.009)*heat*heat;
+    col+=vec3(.34,.032,.002)*heat*heat;
     gl_FragColor=vec4(col,coverage*alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -149,9 +149,10 @@ export function blastEffects(scene,camera,mobile){
     const f=marks[nextMark];nextMark=(nextMark+1)%(mobile?4:10);
     f.age=0;f.mesh.visible=true;f.mesh.position.set(p.x,.039,p.z);f.mesh.scale.setScalar(scale*7)
   }
-  function boom(p,vehicle,frag,far){
-    const scale=vehicle?1.46:frag?1:.87,small=mobile||far;
-    const count=small?6:12;
+  function boom(p,vehicle,frag,far,gun){
+    const rocket=!vehicle&&gun===5,comet=!vehicle&&gun===6;
+    const scale=vehicle?1.65:frag?1:rocket?1.22:comet?.91:.87,small=mobile||far;
+    const count=small?6:vehicle?15:12;
     if(p.y<1.6){
       mark(p,scale);
       for(let i=0;i<count;i++){
@@ -163,11 +164,16 @@ export function blastEffects(scene,camera,mobile){
     for(let i=0;i<=count;i++){
       const a=i*2.39996,spread=i?(2.1+Math.random()*5.4)*scale:0;
       const v=new V(Math.cos(a)*spread,(1.9+Math.random()*(vehicle?7:4))*scale,Math.sin(a)*spread);
-      const life=(vehicle?2.78:1.48)*(.67+Math.random()*.59);
+      const life=(vehicle?3.27:rocket?2.1:comet?1.19:1.48)*(.67+Math.random()*.59);
+      if(rocket)v.y*=1.42;
+      if(comet)v.y*=.78;
       const origin=p.clone().addScaledVector(v,.048);origin.y+=.15;
-      billow(origin,v,scale*(i?2.6+Math.random()*3.4:6.7),life,i?(.56+Math.random()*.97):1.96,0,vehicle?1:.2,i?Math.random()*.105:0)
+      const launched=vehicle||rocket||comet;
+      const heat=i?(launched?.43+Math.random()*.55:.56+Math.random()*.97):1.96;
+      billow(origin,v,scale*(i?2.6+Math.random()*3.4:6.7),life,heat*(vehicle?1.08:rocket?1.04:comet?1.09:1),
+        0,vehicle?1:rocket?.53:.2,i?Math.random()*.105:0)
     }
-    if(!far)bits.emit(p,scale,vehicle?86:63)
+    if(!far)bits.emit(p,scale,vehicle?103:rocket?79:63)
   }
   function crash(e){
     if(!e.o||e.speed<4)return;
@@ -205,5 +211,5 @@ export function blastEffects(scene,camera,mobile){
       u.alpha.value=(dust?.54:.99)*Math.min(1,age*38)*(1-t*t)*(1-t*(dust?.54:.31))
     }
   }
-  return {boom,crash,update}
+  return {boom,crash,update,tile}
 }

@@ -7,7 +7,7 @@ const smooth=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
 // Author everything in metres, Y-up with the face looking along positive Z.
 // Each joint is evaluated in model space. This also lets the offline UE bake
 // sample identical joint transforms without shipping an animation library.
-const rest=[v(0,.9,-.045),v(0,1.54,-.055)];
+export const rest=[v(0,.9,-.045),v(0,1.54,-.055)];
 for(let s of [-1,1])rest.push(v(.18*s,1.447,-.068),v(.49*s,1.43,-.079),v(.731*s,1.407,-.05),
   v(.101*s,.895,-.04),v(.113*s,.49,-.036),v(.115*s,.104,-.079));
 export function prepareBody(src){
@@ -159,15 +159,41 @@ export function pose(body,{phase=0,speed=0,duck=0,jump=false,ride=false,sxv=fals
   head.position.copy(spine(rest[1]));
   head.rotation.set(ride?.07:-pitch*.58-.6*kickBack+motion[1]*collapse,side*impact*.15,bank*.6+side*impact*.17);
   const aim=clamp(pitch,-.99,1.08),shoulder=spine(rest[2]);
-  const grip=v(-.14,shoulder.y-.067,shoulder.z+.31-recoil*.06);
-  const tilt=new T.Euler(-aim-.07*recoil+.7*load+.08*fast,.025-.05*twist,-load*.67+.09*bank,'YXZ');
-  grip.sub(shoulder).applyEuler(tilt).add(shoulder);
-  if(gun){gun.position.set(-grip.x,grip.y,-grip.z);gun.rotation.set(-tilt.x,-tilt.y,-tilt.z,'YXZ')}
+  const tilt=new T.Euler(-aim-.07*recoil+.35*load+.08*fast,.025-.05*twist,-load*.43+.09*bank,'YXZ');
+  const q=new T.Quaternion().setFromEuler(tilt);
+  const fit=gun?.visible&&!fallen&&!ride?grips[gun.userData?.slot]:null;
+  const grip=v(fit?-.10:-.14,shoulder.y-.067,shoulder.z+(fit ? .328 : .31)-recoil*.06);
+  grip.sub(shoulder).applyQuaternion(q).add(shoulder);
+  const shoulders=[shoulder,spine(rest[8])];
+  const offsets=fit?.map((anchor,i)=>wristTarget(anchor,i,load).applyQuaternion(q));
+  if(fit){
+    grip.x+=.066*load;grip.z+=.060*load;
+    // Bring the whole posed prop into reach before solving either elbow.
+    // Reserve some extension for shoulder motion. Moving the wrist alone
+    // breaks the contact between a hand and the prop in the other hand.
+    for(let i=0;i<2;i++){
+      const excess=grip.clone().add(offsets[i]).sub(shoulders[i]);
+      const distance=excess.length();
+      if(distance>.583)grip.addScaledVector(excess,(.583-distance)/distance)
+    }
+  }
+  if(gun){
+    // The character faces +Z in bind space and is rotated 180 degrees
+    // around Y in the scene. Conjugating by that turn preserves Y rotation.
+    gun.position.set(-grip.x,grip.y,-grip.z);
+    gun.quaternion.set(-q.x,q.y,-q.z,q.w)
+  }
   for(let s of [-1,1]){
-    const j=s<0?2:8,k=s<0?4:10;
-    let hand=ducati?v(s*.261,.942,.348):sxv?v(s*.326,1.209,.205):ride?v(s*.286,1.085,.421):v(s<0?-.019:.055,-.108,s<0?-.058:.115-.16*load).applyEuler(tilt).add(grip);
-    if(fallen)hand.lerp(v().fromArray(motion,s<0?18:21).add(hip.position),collapse);
-    chain(bones,j,spine(rest[j]),hand,v(.52*s,-1,-.4),v(s,0,0),.313,.248);
+    const j=s<0?2:8,k=s<0?4:10,i=s<0?0:1;
+    if(fit){
+      reach(bones,i,shoulders[i],fit[i],load,v(.52*s,-1,-.4),offsets[i].add(grip),q)
+    }else{
+      const hand=ducati?v(s*.261,.942,.348):sxv?v(s*.326,1.209,.205):ride?v(s*.286,1.085,.421):
+        v(s<0?-.019:.055,-.108,s<0?-.058:.115-.16*load).applyQuaternion(q).add(grip);
+      if(fallen)hand.lerp(v().fromArray(motion,s<0?18:21).add(hip.position),collapse);
+      chain(bones,j,shoulders[i],hand,v(.52*s,-1,-.4),v(s,0,0),.313,.248);
+      bones[j+2].scale.setScalar(1)
+    }
     const move=run*(1-collapse),fwd=1+(forward-1)*move;
     const depth=motion[k+2]*(1-.19*move),height=Math.max(.104,motion[k+1]);
     const ankle=ducati?v(.22*s,.501,-.306):sxv?v(.197*s,.471,-.163):ride?v(.284*s,.325,-.08):slide?v(.15*s,.118,s<0?.41:.596):
@@ -179,13 +205,141 @@ export function pose(body,{phase=0,speed=0,duck=0,jump=false,ride=false,sxv=fals
   }
   return body
 }
-// The first-person camera uses the same forearm and hand geometry, cropped
-// above the elbow. Its frame moves with the held item, independent of the body.
-export function poseHands(body,load,compact){
-  const b=body.skeleton.bones;
+// Palm centres in the normalized prop frame. Each pair defines the
+// camera-right and camera-left hand [forward, height, glove pitch,
+// palm offset, centre correction]. A 'cup' rotates the palm underneath.
+const contacts=[
+  [[-.024,-.066,10,.037,-.001],[ .006,-.088,   23,.042,-.001]], // Vista
+  [[-.007,-.082,11,.034, .005],[ .238, .007,'cup',.040, .005]], // Tempest
+  [[-.046,-.084,11,.033, .000],[ .154, .011,'cup',.035, .000]], // Rush
+  [[-.016,-.084,12,.033, .006],[ .258,-.017,'cup',.038, .006]], // Breaker
+  [[ .055,-.029,32,.034, .000],[ .247, .018,'cup',.037, .000]], // Meridian
+  [[ .087,-.046,14,.035, .018],[ .185,-.069,   10,.027, .000]], // Sunburst
+  [[ .069,-.124, 9,.035,-.006],[ .278,-.141,   12,.027,-.002]], // Comet
+  [[ .034,-.064,11,.032,-.002],[ .234,-.016,'cup',.039,-.001]], // Monsoon
+  [[ .036,-.084,13,.034, .012],[ .257,-.014,'cup',.036, .012]], // Halo
+  [[-.049,-.083,13,.038, .000],[-.015,-.103,   26,.043, .000]], // Torque
+  [[ .048,-.093,13,.032, .002],[ .277,-.007,'cup',.038, .002]]  // Echo
+];
+const gripScale=v(.95,.86,.82);
+function rotationFromAxes(xAxis,yAxis){
+  xAxis.normalize();
+  yAxis.addScaledVector(xAxis,-xAxis.dot(yAxis)).normalize();
+  return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(xAxis,yAxis,v().crossVectors(xAxis,yAxis)))
+}
+const grips=contacts.map((pair,slot)=>pair.map(([z,y,pitch,span,cx],i)=>{
+  const s=i?1:-1,cup=pitch==='cup',a=cup?0:T.MathUtils.degToRad(pitch);
+  const yaw=T.MathUtils.degToRad(i?(slot===0||slot===9?32:17):18);
+  const xAxis=cup?v(-.70,.36,.62):v(-Math.sin(yaw)*Math.cos(a),s*Math.sin(a),s*Math.cos(yaw)*Math.cos(a));
+  const yAxis=cup?v(-.38,-.9,.1):v(s,0,0);
+  const rotation=rotationFromAxes(xAxis,yAxis);
+  // Convert the centre of the curved glove into a wrist pivot once.
+  const palm=v((i ? .074 : .081)*s,-span/gripScale.y,-.008);
+  const wrist=v(cx,y,z).sub(palm.multiply(gripScale).applyQuaternion(rotation));
+  return {wrist,rotation}
+}));
+function wristTarget(anchor,i,load){
+  const target=anchor.wrist.clone();
+  if(i&&load){
+    // The free hand arcs clear before returning to its original contact.
+    target.x+=.070*(Math.sin(Math.PI*load)+load);
+    target.y-=.082*load;
+    target.z+=(.021-target.z)*load;
+  }
+  return target
+}
+const releaseRotation=rotationFromAxes(v(-.53,.17,.84),v(.72,-.46,.53));
+function reach(bones,i,shoulder,anchor,load,pole,target=wristTarget(anchor,i,load),rotation){
+  const s=i?1:-1,j=i?8:2,hand=bones[j+2];
+  // The shoulder can protract slightly before full extension. In the
+  // cropped view only the elbows and wrists are visible to the player.
+  const ray=target.clone().sub(shoulder),d=ray.length();
+  if(d>.522)shoulder.addScaledVector(ray,(d-.522)/d);
+  chain(bones,j,shoulder,target,pole,v(s,0,0),.313,.248);
+  hand.quaternion.copy(anchor.rotation);
+  if(i&&load)hand.quaternion.slerp(releaseRotation,load);
+  if(rotation)hand.quaternion.premultiply(rotation);
+  hand.scale.copy(gripScale);
+  // Carry wrist roll through the forearm. A swing-only arm solve
+  // can leave the cuff twisted flat even when the wrist position is exact.
+  const axis=v(s,0,0),palmAxis=axis.clone().applyQuaternion(hand.quaternion);
+  const forearm=bones[j+1],dir=axis.clone().applyQuaternion(forearm.quaternion);
+  forearm.quaternion.setFromUnitVectors(palmAxis,dir).multiply(hand.quaternion);
+}
+
+// Each camera hand has a palm contact, an independent roll and a line back
+// to the elbow. Keep the visible forearm straight through the crop plane.
+// The original hand centre comes from the prop. The offsets below are
+// close-up corrections in millimetres for the near camera and glove mesh.
+// Columns are right X/Y/Z, right yaw and pitch, then left X/Y/Z and yaw.
+const viewFit=[
+  [ 7,  6,-12,-13, 9,   1,-5,-16,38], // Vista
+  [ 5, -5,-12,-23,13,   1,-3, -4, 0], // Tempest
+  [ 4, -5,-16,-20,14,   2,-5,  2, 0], // Rush
+  [ 4, -4,-12,-24,13,   2,-4, -7, 0], // Breaker
+  [ 4, -3, -8,-22,26,   1,-4,  4, 0], // Meridian
+  [ 8, -1, -8,-17,18,   0, 2,  3,26], // Sunburst
+  [ 7, -4,-16,-25,13,  -2, 3, -1,29], // Comet
+  [ 6, -4,-12,-24,14,   1,-3, -5, 0], // Monsoon
+  [ 5, -4,-12,-24,14,   1,-4, -4, 0], // Halo
+  [ 6,  6,-12,-14,10,   1,-5,-16,38], // Torque
+  [ 5, -4,-11,-26,13,   0,-5, -6, 0]  // Echo
+];
+const cameraGrips=contacts.map((pair,slot)=>pair.map(([z,y,pitch,span,cx],i)=>{
+  const cup=pitch==='cup',short=slot===0||slot===9;
+  const [rx,ry,rz,spin,tilt,lx,ly,lz,leftSpin]=viewFit[slot];
+  const s=i?1:-1,yaw=T.MathUtils.degToRad(i?leftSpin:spin);
+  const a=T.MathUtils.degToRad(cup?0:i?pitch:tilt);
+  const xAxis=cup?v(-.62,.56,.55):v(-Math.sin(yaw)*Math.cos(a),s*Math.sin(a),s*Math.cos(yaw)*Math.cos(a));
+  const yAxis=cup?v(-.24,-.77,.36):v(s,i ? 0 : (short ? .21 : .13),0);
+  const rotation=rotationFromAxes(xAxis,yAxis);
+  const scale=i?v(1,.88,.99):v(.93,.87,.99);
+  const palm=v((i ? .077 : .071)*s,-span/scale.y,-.008);
+  const offset=i?v(lx,ly,lz):v(rx,ry,rz);
+  const wrist=v(cx,y,z).addScaledVector(offset,.001).sub(palm.multiply(scale).applyQuaternion(rotation));
+  const line=i?(short?v(-.66,.50,.52):v(-.73,.51,.46)):short?v(.55,.47,.67):v(.58,.55,.63);
+  // Rest point of the free hand in a reload. Each silhouette has a
+  // different lower edge. The primary hand stays fixed in the prop frame.
+  const down=[.212,.196,.197,.148,.168,.160,.191,.212,.175,.226,.179][slot];
+  const release=v(short ? .094 : .073,-down,short?-.058:z*.25-.018);
+  return {wrist,rotation,scale,line:line.normalize(),release}
+}));
+const orbGrips=[-1,1].map(s=>({
+  wrist:v(.006+s*.084,s<0?-.078:-.092,-.079),
+  rotation:rotationFromAxes(v(-.06,s*.33,s*.94),v(s,-.20,.11)),
+  scale:v(.96,.92,.98),line:v(-s*.66,.60,.45).normalize()
+}));
+function viewArm(bones,i,anchor,load,ads){
+  const s=i?1:-1,k=i?10:4,hand=bones[k],forearm=bones[k-1];
+  const line=anchor.line.clone();
+  hand.position.copy(anchor.wrist);
+  hand.quaternion.copy(anchor.rotation);
+  if(i&&load&&anchor.release){
+    const t=smooth(0,1,load),swing=Math.sin(Math.PI*t);
+    hand.position.lerp(anchor.release,t);
+    hand.position.x+=.053*swing;
+    hand.position.y-=.030*swing;
+    line.y-=.25*t;
+    hand.quaternion.slerp(releaseRotation,t)
+  }
+  hand.scale.copy(anchor.scale);
+  line.x*=1+(i ? .08 : -.07)*ads;line.normalize();
+  const axis=v(s,0,0).applyQuaternion(hand.quaternion);
+  forearm.quaternion.setFromUnitVectors(axis,line).multiply(hand.quaternion);
+  forearm.position.copy(hand.position).add(rest[k-1].clone().sub(rest[k]).applyQuaternion(forearm.quaternion));
+  const upper=bones[k-2];
+  upper.quaternion.copy(forearm.quaternion);
+  upper.position.copy(forearm.position).add(rest[k-2].clone().sub(rest[k-1]).applyQuaternion(upper.quaternion));
+}
+export function poseHands(body,load,compact,slot,ads=0){
+  const b=body.skeleton.bones,fit=compact?orbGrips:cameraGrips[slot];
+  if(fit){
+    viewArm(b,0,fit[0],load,ads);viewArm(b,1,fit[1],load,ads);
+    return
+  }
+  b[4].scale.setScalar(1);b[10].scale.setScalar(1);
   chain(b,2,v(-.285,-.32,-.44),v(-.014,-.148,-.054),v(-.63,-1,-.24),v(-1,0,0),.31,.25);
   chain(b,8,v(.304,-.33,-.26),v(.028,-.098-load*.13,compact?.03:.216-load*.217),v(.4,-1,-.1),v(1,0,0),.31,.25);
   b[4].quaternion.setFromUnitVectors(v(-1,0,0),v(-.16,.36,.92).normalize());
   b[10].quaternion.setFromUnitVectors(v(1,0,0),v(-.3,.88,.43).normalize());
 }
-

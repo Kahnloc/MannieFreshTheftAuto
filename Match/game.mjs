@@ -1,7 +1,7 @@
 import {city,clamp,fleet,rng,isBike,collisionHeight} from './public/city.mjs';
 import {ArenaBot} from './bots.mjs';
 import {points,HP,combatStep,equip,delivery,traceShot,abilities,applySlow,TERSLA_ACTIVE} from './public/sim.mjs';
-import {advanceComet,cometSplash,playerProximity,cancelReload} from './public/sim.mjs';
+import {advanceComet,cometSplash,playerProximity,cancelReload,FRAG_CAP,REFILL_AMOUNT,REFILL_TICKS,castNames} from './public/sim.mjs';
 import {throwFrag,advanceFrags} from './public/frags.mjs';
 import {carSurface,impactPoint,motorPower,advanceCar,coastCar,deflect,wrap} from './public/sim.mjs';
 import {DT,K,player,makeCar,look,eye,dist,sceneRay,carRay,clear,motion,gear,interactable,cone} from './public/sim.mjs';
@@ -44,11 +44,12 @@ export class Match{
     let [x,z]=a;
     return player(id,name,x,z,Math.atan2((anchor?.x||0)-x,z-(anchor?.z||0)))
   }
-  add(name,bot=false,tool=0){
+  add(name,bot=false,tool=0,lookId){
     let id=this.next++,base=name,i=2;
     while([...this.people.values()].some(p=>p.name===name))name=base.slice(0,12)+' '+i++;
     const p=this.spawn(id,name,!bot&&this.people.size===this.bots.size);
     p.tool=Number.isInteger(tool)&&tool>=0&&tool<abilities.length?tool:0;
+    p.lookId=Number.isInteger(lookId)&&lookId>=0&&lookId<castNames.length?lookId:(id-1)%castNames.length;
     if(bot){
       const brain=new ArenaBot(this.botSeed,id,this.bots.size%3);
       this.bots.add(id);this.brains.set(id,brain);brain.spawn(this,p);
@@ -83,6 +84,22 @@ export class Match{
       equip(p,gun,true);
       this.missing[id]=this.tick+600;
       this.events.push({type:'grab',id:p.id,gun})
+    }
+  }
+  collectRefill(p){
+    if(p.down||p.car>=0||p.grenades>=FRAG_CAP||p.y>1.22)return;
+    const spots=this.w.refills;
+    for(let i=0;i<spots.length;i++){
+      const [x,z,y]=spots[i],dx=x-p.x,dz=z-p.z;
+      if(Math.abs(dx)>1.55||Math.abs(dz)>1.55||Math.abs(p.y-y)>1.15)continue;
+      const d=Math.hypot(dx,dz),key='frag'+i;
+      if(d>1.55||this.missing[key])continue;
+      if(d>.05&&sceneRay(this.w,[p.x,.62,p.z],[dx/d,0,dz/d],d)<d)continue;
+      const added=Math.min(REFILL_AMOUNT,FRAG_CAP-p.grenades);
+      p.grenades+=added;
+      this.missing[key]=this.tick+REFILL_TICKS;
+      this.events.push({type:'refill',id:p.id,spot:i,added,total:p.grenades});
+      return
     }
   }
   damage(p,n,owner,gun,crit=false,electric=false,direct){
@@ -134,6 +151,11 @@ export class Match{
   // damage (including an exposed rider) and crash physics are separate.
   vehicleHit(c,damage,owner,gun,point){
     if(damage>0)this.dent(c,Math.max(1,Math.round(damage/3)),owner,gun,point)
+  }
+  // Both launchers share this fraction of original durability. Use the
+  // actual contact, never the blast centre or the owner of a chain reaction.
+  launcherHit(c,owner,gun,point){
+    this.dent(c,Math.ceil(fleet[c.t][8]/(isBike(c.t)?2:3)),owner,gun,point)
   }
   dent(c,n,owner,gun,point,crash){
     if(c.down||n<=0)return;
@@ -250,7 +272,7 @@ export class Match{
       if(kick>threshold)this.tossProp(street,x-o[0],z-o[2],kick)
     }
   }
-  blast(o,r,n,owner,gun,projectile=0,vehicle=-1,electricTarget=null){
+  blast(o,r,n,owner,gun,projectile=0,vehicle=-1,electricTarget=null,directCar=null){
     this.events.push({type:'boom',o,r,owner,gun,projectile,vehicle});
     const dose=(p,y)=>{
       let d=[p.x-o[0],y-o[1],p.z-o[2]],t=Math.hypot(...d);
@@ -261,7 +283,8 @@ export class Match{
     for(let p of this.people.values())if(!p.down&&(p.car<0||isBike(this.cars[p.car].t))){
       let points=dose(p,p.car<0?p.y+.9:1.4);if(points)this.damage(p,points,owner,gun,false,p===electricTarget)
     }
-    for(let c of this.cars)if(!c.down&&Math.abs(c.x-o[0])<r){
+    if(directCar)this.launcherHit(directCar,owner,gun,o);
+    for(let c of this.cars)if(c!==directCar&&!c.down&&Math.abs(c.x-o[0])<r){
       let points=dose(c,.93);if(points)this.vehicleHit(c,points,owner,gun,o)
     }
     this.shock(o,r)
@@ -352,7 +375,7 @@ export class Match{
     }
     // Resolve all visibility against the original vehicles. Keep vehicle
     // wrecks on their own damage path, with a single explosion per wreck.
-    const dents=hit.car?[[hit.car,g[5]]]:[];
+    const dents=[];
     for(const c of nearby){
       if(c===hit.car)continue;
       const m=fleet[c.t],s=Math.sin(c.a),q=Math.cos(c.a),x=o[0]-c.x,z=o[2]-c.z;
@@ -361,6 +384,7 @@ export class Match{
       const n=cometSplash(Math.hypot(...point.map((v,i)=>v-o[i])));
       if(n&&visible(point,0,c))dents.push([c,Math.round(n*.65)])
     }
+    if(hit.car)this.launcherHit(hit.car,owner,gun,o);
     for(const [c,n] of dents)this.vehicleHit(c,n,owner,gun,o)
     this.shock(start,r)
   }
@@ -372,10 +396,10 @@ export class Match{
         return !hit
       }
       let speed=Math.hypot(...s.v),step=speed*DT,d=s.v.map(v=>v/speed);
-      let {t,target}=this.ray(s.o,d,step,s.owner);
+      const {t,target,car}=this.ray(s.o,d,step,s.owner);
       if(t<step||--s.life<=0){
         const g=gear[s.gun];
-        this.blast(at(s.o,d,Math.max(0,t-.06)),g[10],g[5],s.owner,s.gun,s.id,-1,s.electric?target:null);
+        this.blast(at(s.o,d,Math.max(0,t-.06)),g[10],g[5],s.owner,s.gun,s.id,-1,s.electric?target:null,car);
         return false
       }
       s.o=at(s.o,d,t);return true
@@ -490,6 +514,7 @@ export class Match{
       });
       combatStep(p,k,pressed,shooter=>this.fire(shooter,input.viewTick),
         (q,underhand)=>throwFrag(this,q,underhand));
+      this.collectRefill(p);
       if(p.car>=0){
         let c=this.cars[p.car];this.changed.add(p.car);
         if(impact)this.impact(c,impact);
@@ -519,4 +544,3 @@ export class Match{
   }
   flush(){this.events=[];this.changed.clear();this.restored.clear();this.propsDirty=false}
 }
-

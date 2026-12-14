@@ -1,6 +1,8 @@
 import {fleet,HALF_X,HALF_Z,clamp,isBike,collisionHeight} from './city.mjs';
 export const DT=1/60, EYE=1.59, R=.36, TAU=Math.PI*2;
 export const HP=250, SPRINT=6.6, SPRING_COOLDOWN=420;
+export const FRAG_CAP=3, REFILL_AMOUNT=2, REFILL_TICKS=600;
+export const castNames=['Cruz','Jade','Miles','Rae','Stone','Noa'];
 export const TERSLA_ACTIVE=300, TERSLA_COOLDOWN=900;
 export const COMET_SPEED=44, COMET_GRAVITY=13.5;
 export const abilities=['Dash','Launch','Barricade','Springboard','Tersla Bullets'];
@@ -48,7 +50,7 @@ export function player(id,name,x,z,a){return {
   id,name,x,z,a,p:0,y:0,vx:0,vy:0,vz:0,hp:HP,car:-1,
   gun:1,ammo:gear[1][2],second:0,spare:gear[0][2],load:0,cd:0,spareCd:0,
   loadSpan:0,shell:0,shellSpan:0,
-  grenades:3,preparing:false,underhand:false,
+  grenades:FRAG_CAP,preparing:false,underhand:false,
   fired:0,trigger:0,reloadQueued:false,burst:0,ads:0,climb:0,sway:0,chain:0,rest:0,
   down:0,shield:120,kills:0,deaths:0,slide:0,duck:false,floor:true,pad:0,
   last:0,seq:0,regen:0,grace:0,queued:0,slideLock:0,tool:0,cool:0,dash:0,
@@ -531,7 +533,14 @@ function springboard(p,speed,pace){
   p.slide=p.queued=p.grace=0;p.landSlide=false
 }
 export function motion(p,input,w,cars,onSpring,onTersla){
-  const {k,a,p:tilt}=input,pressed=k&~p.last;p.last=k;p.a=a;p.p=tilt;
+  const {k,a,p:tilt}=input,pressed=k&~p.last;
+  // A host timeout stops actions without inventing a key release. Otherwise
+  // resuming the same held input could start another slide or tap action.
+  if(!input.stale)p.last=k;
+  // A preview interrupted by the timeout can resume on a fresh held packet.
+  // Releasing during the gap still cancels, and a manual cancel stays final.
+  else if(p.preparing)p.last&=~K.GRENADE;
+  p.a=a;p.p=tilt;
   if(p.down)return;
   if(p.tersla&&!--p.tersla){p.terslaKills=0;p.terslaRefreshed=false}
   if(p.car>=0){

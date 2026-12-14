@@ -3,14 +3,15 @@ import {GLTFLoader} from './lib/GLTFLoader.js';
 import {signs,trafficLights} from './streets.mjs';
 import {rollVehicle,vehicleImpact,releaseVehicle} from './motors.mjs';
 import {actionEffects} from './effects.mjs';
-import {blaster,piece,propSizes,fit} from './objects.mjs';
+import {blaster,piece,propSizes,fit,detailFinish} from './objects.mjs';
 import {feel,reloadCycle,arcGuide} from './handling.mjs';
-import {orb,worldOrbs} from './orbs.mjs';
+import {frameView} from './view-rig.mjs';
+import {orb,worldOrbs,drawRefills} from './orbs.mjs';
 import {roadside} from './roadside.mjs';
 import {electrify,releaseCharge} from './charge.mjs';
-import {finish} from './finish.mjs';
-import {equipment,springFX} from './style-runner.mjs';
-import {prepareBody,newBody,pose,poseHands,stride} from './actors.mjs';
+import {springFX} from './style-runner.mjs';
+import {newBody,pose,poseHands,stride} from './actors.mjs';
+import {wardrobe} from './cast.mjs';
 import {terrace} from './terrace.mjs';
 import {plaza} from './plaza.mjs';
 import {strand} from './strand.mjs';
@@ -18,7 +19,7 @@ import {optics} from './optics.mjs';
 import {architecture as skyline} from './architecture.mjs';
 import {architecture,daylight,streetProps} from './environment.mjs';
 import {fleet,clamp,isBike} from './city.mjs';
-import {gear,sceneRay,look,wrap,playerRay,carRay,eye} from './sim.mjs';
+import {gear,sceneRay,look,wrap,playerRay,carRay,eye,castNames} from './sim.mjs';
 const V=T.Vector3,B=new T.BoxGeometry(),loader=new GLTFLoader();
 function painted(draw,w=512,h=256){
   const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;draw(canvas.getContext('2d'),w,h);
@@ -47,9 +48,9 @@ export async function renderCity(canvas,w,mobile=false){
   sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00012;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const bounce=new T.DirectionalLight(0xffe8cf,0);bounce.position.set(-3.5,3,-4);scene.add(bounce);
-  const names=[...Object.keys(propSizes).filter(k=>!['oak','palm','hedge'].includes(k)),'male','female','sling','visor','vector',...fleet.flatMap((_,i)=>i===3?[]:['motor'+i]),...fleet.map((_,i)=>'v'+i),...gear.map((_,i)=>'kit'+i)];
+  const names=[...Object.keys(propSizes).filter(k=>!['oak','palm','hedge'].includes(k)),...castNames.map((_,i)=>'cast'+i),'sling','vector',...fleet.flatMap((_,i)=>i===3?[]:['motor'+i]),...fleet.map((_,i)=>'v'+i),...gear.map((_,i)=>'kit'+i)];
   const loadList=mobile?names.filter(n=>n!=='vector'&&!/^motor[0-8]$/.test(n)):names;
-  const [maps,assets]=await Promise.all([daylight(scene,renderer,w,mobile),Promise.all(loadList.map(async n=>[n,(await loader.loadAsync('art/'+n+'.glb')).scene]))]);
+  const [maps,assets]=await Promise.all([daylight(scene,renderer,w,mobile),Promise.all(loadList.map(async n=>[n,(await loader.loadAsync((mobile&&/^(cast|kit)/.test(n)?'art/mobile/':'art/')+n+'.glb')).scene]))]);
   const models=Object.fromEntries(assets),populate=streetProps(scene,w,models,maps,renderer);
   models.probe=maps.probe;
   models.mobile=mobile;
@@ -99,7 +100,7 @@ export async function renderCity(canvas,w,mobile=false){
   const plane=new T.PlaneGeometry();
   signs(scene,w,groups,painted);
   const signals=trafficLights(scene,w.props),street=roadside(scene,w,painted);
-  const avatars=['male','female'].map(k=>prepareBody(models[k].children[0]));
+  const {sources:avatars,outfit}=wardrobe(models,maps,painted);
   const blobMat=new T.MeshBasicMaterial({map:painted((c,u,v)=>{
     let grad=c.createRadialGradient(u/2,v/2,0,u/2,v/2,u/2);grad.addColorStop(0,'#01030aff');grad.addColorStop(.45,'#01030ae9');grad.addColorStop(1,'#03071200');c.fillStyle=grad;c.fillRect(0,0,u,v)
   },128,128),transparent:true,opacity:.82,depthWrite:false});
@@ -133,32 +134,19 @@ export async function renderCity(canvas,w,mobile=false){
     if(isBike(t)){o.userData.rider=(t===11?motard:t===12?sport:riderMesh).clone();o.add(o.userData.rider)}
     scene.add(o);return o
   });
-  const gunTemplates=gear.map((_,i)=>finish(blaster(i,models['kit'+i]),maps));
+  const gunTemplates=gear.map((_,i)=>blaster(i,models['kit'+i]));
   const drawGuide=arcGuide(document.getElementById('flight'));
   const drawOrbs=worldOrbs(scene,painted);
+  const refills=drawRefills(scene,w,painted);
   const arms=new T.Group();cam.add(arms);
   const held=orb(painted);held.position.set(-.006,-.033,-.004);held.scale.setScalar(.88);arms.add(held);
-  const hands=finish(newBody(avatars[0],true),maps,true,true);hands.rotation.y=Math.PI;arms.add(hands);
-  const viewModels=gunTemplates.map(template=>template.clone());
-  // This little panel rides on the in-world prop. Update only on state changes.
-  const lcd=painted(()=>{},256,128),panel=new T.Mesh(plane,new T.MeshBasicMaterial({map:lcd,toneMapped:false}));
-  panel.scale.set(.061,.03,1);panel.position.set(0,.019,.198);panel.rotation.x=-.13;arms.add(panel);
-  let shown='';
-  function instrument(p){
-    panel.visible=!p.preparing&&[1,2,3,7,10].includes(p.gun);
-    const key=p.gun+' '+p.ammo+' '+!!p.load+' '+(p.tersla>0);
-    if(shown===key||!panel.visible)return;shown=key;
-    const c=lcd.image.getContext('2d'),g=gear[p.gun];
-    c.fillStyle='#28343e';c.fillRect(0,0,256,128);c.fillStyle='#061017';c.fillRect(6,6,244,116);
-    const tint=p.tersla>0?'#7dfbff':p.ammo<g[2]*.22?'#ff684e':'#'+g[9];
-    c.fillStyle=tint;c.font='bold 84px monospace';c.fillText(p.load?'--':String(p.ammo).padStart(2,'0'),20,88);
-    c.fillStyle='#d9e2de';c.font='bold 19px Arial';c.fillText(g[0].toUpperCase(),132,57);
-    c.font='bold 14px monospace';c.fillStyle=tint;c.fillText(p.tersla>0?'TERSLA':'PORT SOL',134,81);
-    for(let i=0;i<18;i++){c.fillStyle=i/18<p.ammo/g[2]?tint:'#283338';c.fillRect(21+12*i,99,8,8)}
-    lcd.needsUpdate=true
-  }
+  const handSets=avatars.map((_,i)=>{
+    const m=outfit(i,true);m.rotation.y=Math.PI;m.visible=false;arms.add(m);return m
+  });
+  let hands=handSets[0];hands.visible=true;
+  const viewModels=gunTemplates.map(template=>detailFinish(template.clone(),maps));
   // Keep view models inside their own depth range without changing their FOV.
-  for(const model of [hands,panel,held,...viewModels])model.traverse(o=>{
+  for(const model of [...handSets,held,...viewModels])model.traverse(o=>{
     if(!o.isMesh)return;
     const original=o.material,hook=original.onBeforeCompile;
     const material=o.material=original.clone();o.castShadow=false;
@@ -172,8 +160,7 @@ export async function renderCity(canvas,w,mobile=false){
   // Compile both skinned paths during the lobby. On software WebGL the
   // first appearance of a remote runner can otherwise stall a live match.
   const preview=new T.Group();
-  const prototype=finish(newBody(avatars[0],false,0x153755),maps,true);
-  equipment(prototype,models,false,0xc5fc30);
+  const prototype=outfit(0);
   preview.add(prototype,viewModels[1]);
   await renderer.compileAsync(preview,cam,scene);
   preview.remove(viewModels[1]);
@@ -197,12 +184,9 @@ export async function renderCity(canvas,w,mobile=false){
   const runners=new Map(),covers=[],fx=actionEffects(scene,cam,mobile),springs=springFX(scene);
   const layer=document.getElementById('opponents');
   function actor(p){
-    const body=p.id===1?prototype:newBody(avatars[(p.id-1)%2],false,[0x153755,0xebe0c8,0xb84123,0x318175,0x5b395b,0xe9ad63][(p.id-1)%6]);
+    const lookId=p.lookId??(p.id-1)%avatars.length;
+    const body=p.id===1&&lookId===0?prototype:outfit(lookId);
     const root=new T.Group();body.rotation.y=Math.PI;
-    if(body!==prototype){
-      finish(body,maps,true);
-      equipment(body,models,p.id%2===0,p.tool===3?0xc5fc30:0xf7983f)
-    }
     root.add(body);blob(root,1.35,1.12);scene.add(root);root.position.set(p.x,p.y,p.z);
     const label=document.createElement('div');label.className='enemy';label.textContent=p.name;
     label.appendChild(document.createElement('i'));layer.appendChild(label);
@@ -292,7 +276,7 @@ export async function renderCity(canvas,w,mobile=false){
       const targetFov=car?72+Math.abs(car.s)*.21:74+clamp((speed-5)*2,0,8)-ads*style.zoom;
       const wide=mobile?Math.min(1.36,Math.max(1,1.05/cam.aspect)):1;
       cam.fov+=(targetFov*wide-cam.fov)*Math.min(1,dt*16);
-      arms.visible=!view;
+      arms.visible=!view&&!(p.gun===8&&p.ads>.8&&!p.preparing);
       if(gunId!==p.gun){
         if(viewGun)arms.remove(viewGun);
         swap=gunId<0?0:1;gunId=p.gun;viewGun=viewModels[p.gun];arms.add(viewGun)
@@ -303,15 +287,12 @@ export async function renderCity(canvas,w,mobile=false){
       tilt+=(reload-tilt)*Math.min(1,dt*18);
       punch*=Math.exp(-13*dt);impulse*=Math.exp(-5.5*dt);
       const sprint=!car&&!p.duck&&p.floor?clamp((speed-5)/1.6,0,1)*(1-ads):0;
-      const scoped=gunId===8||gunId===4;
-      arms.position.set((.211+.012*Math.sin(bob)+.028*sprint-(p.preparing?.015:0))*(1-ads),
-        -.192+ads*(scoped?.011:.094)+nod*.62-tilt*style.dip-.029*sprint-swap*.21-.038*impulse*(1-ads)
-          +(p.preparing?(p.underhand?.019:.074):0)-toss*.18,
-        -.535+kick*style.back+ads*.145+.031*Math.abs(punch)+(p.preparing?.13:0));
-      arms.rotation.set(kick*style.pitch-.58*tilt-sprint*.063-.54*swap-.42*toss,.088*(1-ads)+.46*tilt+.17*sprint,-tilt*.89-.12*sprint-.32*swap+.083*punch*(1-ads)+kick*style.roll*(1-ads*.7));
-      poseHands(hands,tilt,gunId===0||gunId===9||held.visible);
+      frameView(arms,gunId,{ads,tilt,sprint,bob,nod,swap,impulse,punch,kick,toss,
+        preparing:p.preparing,underhand:p.underhand,aspect:cam.aspect});
+      const nextHands=handSets[p.lookId??0];
+      if(hands!==nextHands){hands.visible=false;hands=nextHands;hands.visible=true}
+      poseHands(hands,tilt,held.visible,held.visible?undefined:gunId,ads);
       electrify(hands,arms.visible&&p.tersla>0,time,true);
-      instrument(p);
       gunLight.visible=arms.visible;
       gunLight.color.set(p.tersla>0?0x48deff:0xffe6ce);
       gunLight.intensity=p.tersla>0?.68+Math.sin(time*8)*.14:.18;
@@ -378,6 +359,7 @@ export async function renderCity(canvas,w,mobile=false){
     }
     if(!live){arms.visible=false;drawGuide(null)}
     drawOrbs(game.frags,dt);
+    refills(cam,time,missing,live);
     maps.seconds.value=time;
     cam.updateProjectionMatrix();populate(cam.position,profile,game.tick,dt);updateArchitecture(cam.position,profile);
     beach(cam.position,profile);garden(cam.position,profile);shops(cam.position,profile);signals(cam.position,game.tick);
@@ -423,7 +405,7 @@ export async function renderCity(canvas,w,mobile=false){
       let o=loot[i];o.visible=live&&!missing[i]&&o.position.distanceToSquared(cam.position)<6500;
       if(o.visible){o.children[1].rotation.y=time*1.9;o.children[1].position.y=.89+Math.sin(time*3)*.11}
     }
-    springs.update(dt);fx.update(game.shots,dt);expose(scene,cam,profile,live?0:isBike(game.featured??10)?6.08:10.33)
+    springs.update(dt);fx.update(game.shots,dt,states);expose(scene,cam,profile,live?0:isBike(game.featured??10)?6.08:10.33)
   }
   return {draw,effect,quality,get fov(){return cam.fov}}
 }

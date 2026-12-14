@@ -5,6 +5,7 @@ import {GLTFLoader} from '../Match/public/lib/GLTFLoader.js';
 import {city,fleet} from '../Match/public/city.mjs';
 import {gear,handling,COMET_SPEED,COMET_GRAVITY} from '../Match/public/sim.mjs';
 import {frag} from '../Match/public/frags.mjs';
+import {refillPair} from '../Match/public/orbs.mjs';
 import {fittedMotor} from '../Match/public/motors.mjs';
 import {piece,blaster,propSizes,fit} from '../Match/public/objects.mjs';
 import {prepareBody,newBody,pose,poseHands} from '../Match/public/actors.mjs';
@@ -72,7 +73,11 @@ for(let t=0;t<fleet.length;t++){
   if(t!==3)bake('motor'+t,fittedMotor(await load('motor'+t),t))
 }
 bake('vector',await load('vector'));
-for(let t=0;t<gear.length;t++)bake('g'+t,blaster(t,await load('kit'+t)),'',false);
+bake('refill',refillPair());
+for(let t=0;t<gear.length;t++){
+  const name='g'+t;
+  bake(name,blaster(t,await load('kit'+t,name)),name,false)
+}
 const shield=new T.Group(),pad=new T.Group(),smoke=new T.Group();
 piece(shield,'fc5a38',0,.975,0,1,1.95,1);
 piece(shield,'232c39',0,1.53,0,1.02,.2,1.02);
@@ -95,7 +100,7 @@ bake('landing',pose(avatar,{land:1}),'runner');
 bake('flinch',pose(avatar,{hurt:1}),'runner');
 bake('sprinting',pose(avatar,{speed:6.6,phase:2.2}),'runner');
 for(let i=0;i<9;i++)bake('runner'+i,pose(avatar,{speed:i?6:0,phase:(i-1)*Math.PI/4}),'runner');
-const {solids,boxes,palms,props,signs,items,pads}=city(true);
-fs.writeFileSync(folder+'PortSol.json',JSON.stringify({solids,boxes,palms,props,signs,items,pads,gear,handling,fleet,meshKeys,frag,comet:{speed:COMET_SPEED,gravity:COMET_GRAVITY}},(k,v)=>typeof v==='number'?round(v):v));
+const {solids,boxes,palms,props,signs,items,refills,pads}=city(true);
+fs.writeFileSync(folder+'PortSol.json',JSON.stringify({solids,boxes,palms,props,signs,items,refills,pads,gear,handling,fleet,meshKeys,frag,comet:{speed:COMET_SPEED,gravity:COMET_GRAVITY}},(k,v)=>typeof v==='number'?round(v):v));
 console.log(meshKeys.length,'meshes,',props.length,'props,',boxes.length,'instances')
 

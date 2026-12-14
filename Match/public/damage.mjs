@@ -235,10 +235,12 @@ const particleMaterial=new T.ShaderMaterial({
         vec2 q=p*vec2(2.7,1.4)-vec2(0.,phase*5.);
         p.x=p.x*(1.15+.57*p.y)+.61*(noise(q)-.5);
         float edge=length(p)+.3*(noise(q*2.4)-.48);
-        rgb=mix(vec3(1.,.91,.31),vec3(.94,.045,.002),smoothstep(.14,.88,edge+.33*phase));
+        float heat=clamp(1.-edge-phase*.33+.39*(noise(q*3.)-.5),0.,1.);
+        rgb=mix(vec3(.68,.031,.001),vec3(2.8,.4,.008),smoothstep(.06,.49,heat));
+        rgb=mix(rgb,vec3(5.,2.3,.27),smoothstep(.46,.85,heat));
         opacity*=(1.-smoothstep(.34,.89,edge))*(1.-smoothstep(.66,1.,d));
       }else{
-        rgb=mix(vec3(1.,.93,.41),vec3(1.,.16,.003),phase);
+        rgb=mix(vec3(4.,2.,.41),vec3(1.,.16,.003),phase);
         opacity*=1.-smoothstep(.47,.96,d);
       }
       gl_FragColor=vec4(rgb,opacity);
@@ -249,7 +251,7 @@ const particleMaterial=new T.ShaderMaterial({
 export function motorEffects(o,t,index){
   const geo=new T.InstancedBufferGeometry();
   geo.setIndex(quad.index.clone());geo.setAttribute('position',quad.attributes.position.clone());geo.setAttribute('uv',quad.attributes.uv.clone());
-  const pool=Array.from({length:42},()=>({position:new T.Vector3(),velocity:new T.Vector3(),life:0}));
+  const pool=Array.from({length:84},()=>({position:new T.Vector3(),velocity:new T.Vector3(),life:0}));
   const attribute=key=>{
     const a=new T.InstancedBufferAttribute(new Float32Array(pool.length*4),4);
     a.setUsage(T.DynamicDrawUsage);geo.setAttribute(key,a);return a;
@@ -258,7 +260,7 @@ export function motorEffects(o,t,index){
   const draw=new T.Mesh(geo,particleMaterial);
   draw.frustumCulled=false;draw.renderOrder=2;geo.instanceCount=0;o.add(draw);
   const random=rng(index+599),jitter=()=>random()-.5,f=fleet[t],scale=isBike(t)?.61:1;
-  const source=new T.Vector3();
+  const source=new T.Vector3(),secondary=new T.Vector3();
   let cursor=0,smokeTime=0,flameTime=0;
   function emit(kind,point,spread,speed,size,life){
     const p=pool[cursor];
@@ -267,7 +269,8 @@ export function motorEffects(o,t,index){
     p.position.copy(point);
     p.position.x+=spread*jitter();p.position.z+=spread*jitter();
     p.angle=jitter()*(kind===1?.79:6.28);
-    p.velocity.set(speed*jitter(),speed*(.38+.44*random()),speed*jitter());
+    const spreadSpeed=kind===0?.43:1;
+    p.velocity.set(speed*jitter()*spreadSpeed,speed*(.38+.44*random()),speed*jitter()*spreadSpeed);
   }
   function spark(point){
     for(let i=0;i<13;i++)emit(2,point,.12,6.3,.07+random()*.12,.19+random()*.24);
@@ -275,17 +278,27 @@ export function motorEffects(o,t,index){
   function update(s,dt){
     const burning=s.down?s.down>300:s.burn>0;
     const smoking=s.down||s.hp<=f[8]*.5;
+    const wreck=s.down&&burning;
+    const strength=wreck?Math.min(1,(s.down-300)/115):0;
     smokeTime-=dt;flameTime-=dt;
     if(smoking){
       source.set(0,f[7]*(t===5?.55:t===3?.856:.64),-f[6]*(t===3?-.31:isBike(t)?.063:.32));
       o.localToWorld(source);
       if(smokeTime<=0){
-        emit(0,source,scale*.58,2.53,scale*(burning?1.6:.96),1.67);
+        emit(0,source,scale*.58,2.53+strength,scale*((burning?1.6:.96)+strength*1.25),1.67+strength*.83);
         smokeTime=burning?.1:.16;
       }
       if(burning&&flameTime<=0){
         for(let i=0;i<2;i++)emit(1,source,scale*1.04,1.27,scale*(.76+random()*.58),.26+random()*.32);
         emit(2,source,.72,2.92,.059,.57);
+        if(wreck){
+          secondary.set(f[5]*jitter()*.71,f[7]*.68,f[6]*(.1+jitter()*.38));
+          o.localToWorld(secondary);
+          emit(1,secondary,scale*.57,1.97,scale*strength*(1.34+random()*1.16),.42+random()*.31);
+          emit(1,source,scale*.82,2.14,scale*strength*(1.76+random()*.93),.64);
+          emit(2,secondary,.84,4.22,.042,.67);
+          if(random()<.47)emit(0,secondary,scale,3.73,scale*2.4,2.31)
+        }
         flameTime=.054;
       }
     }
@@ -296,6 +309,7 @@ export function motorEffects(o,t,index){
       const phase=1-Math.max(0,p.life/p.total),pos=p.position;
       if(p.kind===2&&p.size>.06)p.velocity.y-=13*dt;
       pos.addScaledVector(p.velocity,dt);
+      if(p.kind===0)pos.x+=dt*phase*.96;
       const sz=p.size*(p.kind?1-phase*.37:.45+phase*1.33);
       centre.setXYZW(n,pos.x,pos.y,pos.z,phase);
       style.setXYZW(n,sz*(p.kind===2?.17:p.kind===1?.67:1),sz,p.angle,p.kind);

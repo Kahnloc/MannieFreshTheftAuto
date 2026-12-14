@@ -8,6 +8,41 @@ import {eye,look,gear,makeCar} from '../Match/public/sim.mjs';
 import {aimPoint} from '../Match/public/scene.mjs';
 import {propSizes} from '../Match/public/objects.mjs';
 
+test('each equipment slot ships a credited, textured single-draw mesh in both browser sizes',()=>{
+  const read=path=>fs.readFileSync(new URL('../'+path,import.meta.url));
+  const sources=JSON.parse(read('Tools/port-collection.json')),credits=read('CREDITS.md').toString();
+  assert.deepEqual(sources.map(s=>s.label),gear.map(g=>g[0]));
+  assert.equal(new Set(sources.map(s=>s.file)).size,gear.length);
+  for(const [slot,source] of sources.entries()){
+    assert(credits.includes(source.url)&&credits.includes(source.artist));
+    let desktop;
+    for(const size of ['','mobile/']){
+      const file=read('Match/public/art/'+size+'kit'+slot+'.glb');
+      const end=20+file.readUInt32LE(12),g=JSON.parse(file.toString('utf8',20,end));
+      assert.equal(file.length,file.readUInt32LE(8));
+      assert.equal(g.nodes[0].name,source.label);
+      assert.equal(g.meshes.length,1);assert.equal(g.meshes[0].primitives.length,1);
+      const [prim]=g.meshes[0].primitives,m=g.materials[prim.material],a=prim.attributes;
+      assert.deepEqual([m.pbrMetallicRoughness.baseColorTexture.index,m.normalTexture.index,
+        m.occlusionTexture.index,m.pbrMetallicRoughness.metallicRoughnessTexture.index],[0,1,2,2]);
+      assert.equal(g.images.length,3);
+      for(const image of g.images){
+        const view=g.bufferViews[image.bufferView];
+        assert.equal(file.readUInt16BE(end+8+view.byteOffset),0xffd8);
+        assert(view.byteLength>512&&end+8+view.byteOffset+view.byteLength<=file.length)
+      }
+      const p=g.accessors[a.POSITION],idx=g.accessors[prim.indices];
+      assert.equal(g.accessors[a.NORMAL].count,p.count);
+      assert.equal(g.accessors[a.TEXCOORD_0].count,p.count);
+      assert(p.max[2]-p.min[2]>.96);
+      const start=end+8+g.bufferViews[idx.bufferView].byteOffset;
+      for(let j=0;j<idx.count;j++)assert((idx.componentType===5123?file.readUInt16LE(start+2*j):file.readUInt32LE(start+4*j))<p.count);
+      if(!size)desktop={bytes:file.length,indices:idx.count};
+      else assert(file.length<desktop.bytes&&idx.count<=desktop.indices)
+    }
+  }
+});
+
 test('shoulder reticle projects the same central ray as server hits for targets, cover and traffic',()=>{
   const game=new Match(8991),p=game.add('Sol'),target=game.add('West');
   Object.assign(p,{x:0,z:8,a:0,p:0,y:0,ads:1});
@@ -48,7 +83,7 @@ test('each current vehicle, prop, character and held model is embedded in the re
       assert(!src.extensionsRequired?.some(name=>['KHR_texture_basisu','EXT_meshopt_compression'].includes(name)))
     }else if(/^v(9|1[012])$/.test(key)){
       assert(src.meshes[0].primitives.every(p=>p.attributes.COLOR_0!==undefined));
-    }else if(!key.startsWith('kit')&&key!=='vector'){
+    }else if(key!=='vector'){
       assert.equal(src.images.length,3);assert(src.images.every(i=>typeof i.bufferView==='number'))
     }
   }

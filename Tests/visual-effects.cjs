@@ -37,6 +37,58 @@ const assert=require('node:assert/strict');
       await page.screenshot({path:'Dist/'+name+'.jpg',quality:93,timeout:60000});
       console.log('Saved',name)
     }
+    if(process.argv.includes('--launchers')){
+      await page.evaluate(async()=>{
+        const {equip}=await import('/sim.mjs');
+        const {engine,game}=window.capture,me=game.me;
+        window.prepare=gun=>{
+          equip(me,gun,true);Object.assign(me,{preparing:false,p:-.047,a:0,ads:0,climb:0,sway:0});
+          for(let i=0;i<4;i++)renderStep(.08)
+        };
+        window.launch=(gun,side)=>{
+          const o=side?[-4.5,2.86,9]:[0,1.59,16];
+          const fire={type:'fire',o,gun,delivery:'PROJECTILE',ends:[],surfaces:[],seq:9,
+            velocity:side?[31,-3,-26]:[0,0,-42],id:side?911:me.id,serial:gun,projectile:gun};
+          if(!side)engine.effect({...fire,predicted:true,projectile:0},me.id,false);
+          engine.effect({...fire,confirmed:!side},me.id,false);
+          renderStep(.026)
+        };
+        window.fly=gun=>{
+          for(let i=1;i<=7;i++){
+            const t=i*.043;
+            game.shots=[{gun,id:gun,v:[31,-3,-26],o:[-4.5+31*t,2.86-t*(gun===6?3+6.75*t:3),9-26*t]}];
+            renderStep(.043)
+          }
+        };
+        window.impact=gun=>{
+          game.shots=[];
+          engine.effect({type:'boom',gun,projectile:gun,vehicle:-1,o:[5.5,gun===6?1.17:1.9,.61]},me.id,false);
+          renderStep(.045);renderStep(.098)
+        };
+        window.settle=()=>{for(let i=0;i<9;i++)renderStep(.41)};
+      });
+      for(const gun of [6,5]){
+        const name=gun===6?'Comet':'Sunburst';
+        await page.evaluate(g=>{prepare(g);launch(g,false)},gun);await take(name+'-flash');
+        await page.evaluate(g=>{settle();launch(g,true);fly(g)},gun);await take(name+'-trail');
+        await page.evaluate(g=>impact(g),gun);await take(name+'-burst');
+        await page.evaluate(()=>settle())
+      }
+      await page.evaluate(()=>{
+        const {game,engine}=window.capture;prepare(1);
+        const car=game.vehicles.find(c=>c.t===10&&!c.auto);
+        Object.assign(car,{x:.5,z:2,a:1.13,down:720,hp:0});
+        renderStep();
+        engine.effect({type:'boom',gun:6,vehicle:car.id,o:[.5,1,2],r:5.8},game.me.id,false);
+        renderStep(.075);renderStep(.093)
+      });
+      await take('Wreck-fireball');
+      await page.evaluate(()=>{for(let i=0;i<6;i++)renderStep(.088)});
+      await take('Wreck-plume');
+      await page.evaluate(()=>{for(let i=0;i<27;i++)renderStep(.10)});
+      await take('Wreck-embers');
+      assert.deepEqual(errors,[]);return
+    }
     await take('Frag-ready');
     assert.equal(await page.locator('#flight').getAttribute('data-contact'),'world');
     if(process.argv.includes('--ready'))return;

@@ -61,20 +61,23 @@ export function touchPad({turn,pause,view,score}){
       stick.classList.toggle('sprint',!!(walking&K.RUN));
     }else if(['look','fire','frag'].includes(p.role)){
       p.x=e.clientX;p.y=e.clientY;
-      if(dx||dy)turn(dx,dy);
+      if(dx||dy)turn(dx,dy,p.width);
     }
   }
   pad.addEventListener('pointerdown',e=>{
     if(pad.hidden||e.button!==0)return;
     e.preventDefault();
     const el=e.target.closest('[data-key]');
-    const role=el?.dataset.key||(e.clientX<innerWidth*.5?'move':'look');
+    // Mobile browsers can include offscreen content in innerWidth. Use the
+    // fixed pad itself for the split and keep the gain stable for this drag.
+    const width=pad.clientWidth;
+    const role=el?.dataset.key||(e.clientX<width*.5?'move':'look');
     if(role==='pause'){pause();return}
     if(role==='view'){view();return}
     if(role==='aim'){toggleAim(!aim);return}
     if(held(role))return;
     pad.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId,{role,el,x:e.clientX,y:e.clientY});
+    pointers.set(e.pointerId,{role,el,x:e.clientX,y:e.clientY,width});
     el?.classList.add('held');
     pressed|=bits[role]||0;
     if(role==='scores')score(true);

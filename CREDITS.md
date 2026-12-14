@@ -2,6 +2,32 @@
 
 Port Sol, the match rules, procedural effects and the two clients are part of this prototype. No assets were extracted from commercial games.
 
+## Equipment artwork in Playtest 09
+
+These eleven game art assets are published under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) by the artists linked below. The source GLBs were retrieved from [Objaverse](https://huggingface.co/datasets/allenai/objaverse). The game names in the first column identify local adaptations. The links point to the original art.
+
+| Game slot | Source artwork and artist |
+| --- | --- |
+| Vista | [NanouJune](https://sketchfab.com/3d-models/d95901bd4dbf466cae5261f513dd6b56) |
+| Tempest | [drcrazzie](https://sketchfab.com/3d-models/93a8617059be4a368377453bea900a7e) |
+| Rush | [Drus](https://sketchfab.com/3d-models/9586ff6a08744cee9f89fd563bd0a277) |
+| Breaker | [Nayo 3D](https://sketchfab.com/3d-models/f4dcc609a4794a17bc1b53245e9a9744) |
+| Meridian | [eNse7en](https://sketchfab.com/3d-models/bb853e7e8bd44a08a9c6090c21000b26) |
+| Sunburst | [AnilG](https://sketchfab.com/3d-models/625b550f52a04068b943837558b5a582) |
+| Comet | [Leo_Newman](https://sketchfab.com/3d-models/c06031637904402c85179bfce8b73e28) |
+| Monsoon | [DJMaesen](https://sketchfab.com/3d-models/8c24d7374ea64bdab1c30f49c69d5ed8) |
+| Halo | [AlexFinsher](https://sketchfab.com/3d-models/bf79b7f1d4304123823bb345848de80f) |
+| Torque | [javadbayat](https://sketchfab.com/3d-models/9d105a6c04c8479b9e05493551071380) |
+| Echo | [Icaro Arrigoni](https://sketchfab.com/3d-models/ac375d2498bd4a59a23a878312b6ac43) |
+
+Changes include removal of duplicate presentation geometry, orientation and scale adjustments, new surface colour grading, consolidation of normal and material maps, mobile mesh simplification, first-person material detailing and adaptation to the shared poses. The game contains desktop and mobile GLBs and a baked Unreal version. Rush includes Drus's credit to Kris Thaler for the original concept. The unmodified file hashes and object paths are in `Tools/port-collection.json`.
+
+## Playtest 08 characters
+
+Cruz, Jade, Miles, Rae, Stone and Noa use [MakeHuman community assets distributed with VRM Avatar Maker](https://github.com/ffunch/vrm-avatar-maker/blob/1435345c66da752e0e7a3b6cbae2c09bb1766c98/ASSETS.md) under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The browser versions combine individual faces, hair, shoes and clothing with new colour treatments, a fitted gameplay rig, baked shading and desktop and mobile texture atlases. Their portraits are renders of the game meshes.
+
+The offline builder uses [Flemming Funch’s VRM Avatar Maker](https://github.com/ffunch/vrm-avatar-maker/tree/1435345c66da752e0e7a3b6cbae2c09bb1766c98) (MIT, copyright 2026 Flemming Funch). The library is a development dependency fetched separately.
+
 ## Additional vehicles in Playtest 04
 
 The four vehicle names identify styling references. These are independent game adaptations. No manufacturer affiliation or endorsement is implied.
@@ -21,7 +47,7 @@ The four vehicle names identify styling references. These are independent game a
 
 - The close-up Vector R uses geometry adapted from [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept), Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH. Licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). The original concept was by Unity Fan, CC0. Changes for Breakline include exterior-only geometry, simplification, regrouped parts, new colours, glass, lights, wheel motion and an original Port Sol plate. Original textures, logos, decals and badges are omitted. No affiliation or endorsement is implied.
 - Textured traffic, motorcycles, street furniture, vegetation, and male and female characters from [Mint’s public-domain model library](https://github.com/mintdotgg/free-3d-models) under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). These are AI-generated models. The project resizes textures, reduces mesh complexity, fits the models to game dimensions, rigs the characters, and adds animated details. The asset slugs are listed in `Tools/prepare-art.cjs`.
-- The eleven equipment models adapt the [Quaternius modular sci-fi pack](https://quaternius.com/packs/scifimodularguns.html), CC0, via the [public domain GLB collection](https://github.com/Papyszoo/CC0-Public-Domain-Models). Models in slot order are pistol_2, ar_3, smg_1, ar_4, sniper_1, grenade_3, grenade_1, ar_6, sniper_3, pistol_3 and ar_5. Added surface finishes, sight graphics and an instrument display.
+
 - The street windows use [Comfy Café](https://polyhaven.com/a/comfy_cafe) by Sergej Majboroda, [Boma](https://polyhaven.com/a/boma) by Greg Zaal and Jarod Guest, and [Poly Haven Studio](https://polyhaven.com/a/poly_haven_studio) by Greg Zaal. The façade maps use [Brick Wall 001](https://polyhaven.com/a/brick_wall_001) by Dimitrios Savva and Rob Tuytel. All are from Poly Haven under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The three panoramas are downsampled into an atlas. The reflection texture is a rendered capture of Port Sol.
 - The browser coastline uses the diffuse, normal and roughness textures of [Sand 01](https://polyhaven.com/a/sand_01) by Rob Tuytel, Poly Haven, [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 - Poly Haven road surfaces under CC0 include [Asphalt 01](https://polyhaven.com/a/asphalt_01) by Charlotte Baglioni and Dario Barresi, and [Aerial Asphalt 01](https://polyhaven.com/a/aerial_asphalt_01) by Rob Tuytel.
@@ -44,4 +70,3 @@ The four vehicle names identify styling references. These are independent game a
 Comet timing and splash references include [CL-40](https://www.thefinals.wiki/wiki/CL-40) and [Embark’s Season 10 patch notes](https://www.reachthefinals.com/patchnotes/10-00). The [Frag Grenade](https://www.thefinals.wiki/wiki/Frag_Grenade) informed the throw options and blast profile. Breakline gives each player three grenades per life, no cooldown and a 2.5-second timer from release. All implementation, visuals and sounds are independent.
 
 The single shared health pool and damage timing targets use a Medium baseline from the [Season 12 overview](https://www.thefinals.wiki/wiki/Builds) and [community time-to-kill comparisons](https://thefinalsloadout.com/ttk). The [official balance update](https://www.reachthefinals.com/patchnotes/12-00) provided movement context. Timing, falloff, ability cooldowns and vehicle dynamics are tuned for this game. This project is independent of the studios behind the reference games.
-

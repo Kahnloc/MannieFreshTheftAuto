@@ -16,7 +16,7 @@ test('a new practice launch keeps an existing match alive and finds a free port'
     assert.notEqual(old.port,fresh.port);assert.notEqual(old.room,fresh.room);
     for(const server of [old,fresh]){
       const page=await fetch(server.url);
-      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 07/)
+      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 09/)
     }
   }finally{fresh?.close();old.close()}
 });
@@ -58,9 +58,9 @@ test('map scale, baked content and clear starts for every vehicle, pickup and sp
     assert(indices.every(i=>i>=0&&i<positions.length/3));
     if(k.startsWith('motor')&&!jpeg){
       assert(Array.isArray(uv)&&!uv.length);
-    }else if(/^v(9|1[012])$/.test(k)){
+    }else if(k==='refill'||/^v(9|1[012])$/.test(k)){
       assert.equal(uv,undefined);assert.equal(jpeg,undefined)
-    }else if(!/^(g\d|smoke|barricade|pad|vector)/.test(k)){
+    }else if(!/^(smoke|barricade|pad|vector)/.test(k)){
       assert.equal(uv.length,positions.length/3*2);assert(uv.every(Number.isFinite));
       assert(fs.statSync(new URL('../Content/ArtSources/'+jpeg,import.meta.url)).size>512)
     }
@@ -209,4 +209,3 @@ test('real sockets reject invalid codes and replicate movement, kills and discon
     assert.equal((await fetch(server.url.split('#')[0]+'server.mjs')).status,404)
   }finally{for(let c of clients)c.close();server.close()}
 });
-

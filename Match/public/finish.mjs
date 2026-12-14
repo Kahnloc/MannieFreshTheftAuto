@@ -29,7 +29,7 @@ export function finish(object,maps,cloth=false,first=false){
   object.traverse(o=>{
     if(!o.isMesh)return;
     if(!cloth)o.geometry=creases(o.geometry);
-    const mat=o.material,original=mat.onBeforeCompile,cache=mat.customProgramCacheKey();
+    const mat=o.material,original=mat.onBeforeCompile,cache=mat.customProgramCacheKey(),outfit=cloth&&!!o.geometry.attributes._fabric;
     mat.customProgramCacheKey=()=>cache+(first?'|glove':cloth?'|denim':'|alloy');
     const images=cloth?maps.weave:maps.alloy;
     if(cloth)o.userData.ionClock={value:-1};
@@ -39,9 +39,9 @@ export function finish(object,maps,cloth=false,first=false){
       const vary='varying vec2 detailUV;varying vec3 edges;varying float coverMask;\n';
       s.vertexShader=vary+(cloth?'':'attribute vec3 boundary;\n')+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vec3 dom=abs(normal);
-        detailUV=(dom.x>max(dom.y,dom.z)?position.zy:dom.y>dom.z?position.xz:position.xy)*${cloth?'2.15':'2.7'};
+        detailUV=(dom.x>max(dom.y,dom.z)?position.zy:dom.y>dom.z?position.xz:position.xy)*${cloth?(first?'4.45':'2.15'):'2.7'};
         edges=${cloth?'vec3(1.)':'boundary'};
-        coverMask=${cloth?'(1.-smoothstep(1.495,1.56,position.y))':'1.'};`);
+        coverMask=${outfit?`max(_fabric,${first?'smoothstep(.63,.68,abs(position.x))':'0.'})`:cloth?'(1.-smoothstep(1.495,1.56,position.y))':'1.'};`);
       s.fragmentShader=vary+'uniform sampler2D scan,micro,grainMap;\n'+s.fragmentShader
        .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         float scanned=texture2D(scan,detailUV).g;
@@ -70,4 +70,3 @@ export function finish(object,maps,cloth=false,first=false){
   });
   return object
 }
-

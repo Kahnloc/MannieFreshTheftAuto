@@ -133,6 +133,7 @@ private:
     FLinearColor ContactColor=FLinearColor::White;
     bool bThird=false,bFirst=true,bScores=false,bSharedPoses=false;
     bool SuppressThrow=false;
+    bool bCrouchToggle=false;
     FVector CameraPos=FVector::ZeroVector, Centre=FVector::ZeroVector;
     FRotator View=FRotator::ZeroRotator;
     float Lens=96.f;

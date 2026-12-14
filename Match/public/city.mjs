@@ -31,7 +31,7 @@ export const collisionHeight=t=>t===11?1.25:fleet[t][7];
 export const isBike=t=>fleet[t][1]==='bike';
 export function city(render=false){
   const boxes=[],solids=[],palms=[],signs=[],cars=[],items=[],spawns=[],pads=[],props=[],grid=new Map(),rand=rng(202608);
-  const decoration=rng(72),furniture=[],streetKeys=new Map();
+  const decoration=rng(72),furniture=[],streetKeys=new Map(),refills=[];
   const prop=(key,x,z,angle=0,scale=1,y=.055)=>props.push([key,x,y,z,angle,scale]);
   const pick=a=>a[Math.floor(rand()*a.length)], cell=(x,z)=>Math.floor(x/25)+Math.floor(z/25)*200;
   function solid(x,z,w,d,h,b=0){
@@ -221,6 +221,9 @@ export function city(render=false){
     items.push([x,v+13,.08,Math.floor(rand()*11)]);
     if(core||rand()<.45)items.push([u+13,z,.08,Math.floor(rand()*11)]);
     if(core)items.push([x,v+111,.08,Math.floor(rand()*11)]);
+    // One per block, by the sidewalk. No extra calls to the city RNG.
+    refills.push([x+49,z+((i+j)%2?22:-22),.06]);
+    if(core)refills.push([x-49,z-23,.06],[x-19,z+49,.06]);
   }
   for(const s of [-1,1]){
     wall(s*749.65,0,.65,1.5,2000,white);wall(0,s*999.65,1500,1.5,.65,white);
@@ -250,7 +253,9 @@ export function city(render=false){
   items.push([2,5,0,1],[-4,-6,0,3],[10,-11,0,5],[-10,12,0,8],[5,-29,0,2],[-23,4,0,9],[23,-4,0,10],[-1.8,13.35,0,6]);
   for(let [x,z] of [[0,15],[-3,-35],[45,2],[-54,-3],[1,65],[0,-94],[90,-4],[-96,4],[14,40],[-15,70],[75,-14],[-64,14],[13,-62],[-14,-87],[6,105],[99,14]])
     spawns.push([x,z]);
-  const world={boxes,solids,palms,props,signs,cars,items,spawns,pads,covers:[],
+  refills.push([5.1,11.8,0],[-5.1,-12,0],[28,5.6,0],[-28,-5.6,0],
+    [-5.2,47,0],[5.2,-47,0],[5,88,0],[-5,-88,0]);
+  const world={boxes,solids,palms,props,signs,cars,items,refills,spawns,pads,covers:[],
     furniture,streetKeys,knocked:new Map(),
     near(x,z,r=3){
       let list=near(x,z,r);

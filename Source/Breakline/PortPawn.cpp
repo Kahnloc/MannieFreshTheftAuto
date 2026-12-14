@@ -551,6 +551,7 @@ void APortPawn::Tick(float Dt)
     if(!Me.IsValid()||!Snapshot.IsValid()||!Socket.IsValid()||!Socket->IsConnected())return;
     const auto* Client=GetWorld()->GetGameViewport();
     if(Client&&Client->Viewport&&!Client->Viewport->HasFocus()){
+        bCrouchToggle=false;
         if(!SuppressThrow||Held)CancelPendingThrow();
         return;
     }
@@ -561,8 +562,23 @@ void APortPawn::Tick(float Dt)
         if(PC->IsInputKeyDown(Key))Held|=Mask;
         if(PC->WasInputKeyJustPressed(Key))PendingPresses|=Mask;
     };
-    Bind(EKeys::W,1);Bind(EKeys::S,2);Bind(EKeys::A,4);Bind(EKeys::D,8);Bind(EKeys::LeftShift,16);
-    Bind(EKeys::SpaceBar,32);Bind(EKeys::LeftControl,64);Bind(EKeys::C,64);Bind(EKeys::RightMouseButton,128);
+    Bind(EKeys::W,1);Bind(EKeys::S,2);Bind(EKeys::A,4);Bind(EKeys::D,8);
+    Bind(EKeys::LeftShift,16);Bind(EKeys::RightShift,16);
+    Bind(EKeys::SpaceBar,32);Bind(EKeys::RightMouseButton,128);
+    if(Me->GetIntegerField(TEXT("down"))||Me->GetIntegerField(TEXT("car"))>=0){
+        bCrouchToggle=false;PendingPresses&=~64;
+    }else{
+        Bind(EKeys::LeftControl,64);Bind(EKeys::RightControl,64);
+        const bool TapC=PC->WasInputKeyJustPressed(EKeys::C);
+        if((Held|PendingPresses)&16){
+            bCrouchToggle=false;
+            if(TapC){
+                const double Speed=FVector2D(Me->GetNumberField(TEXT("vx")),Me->GetNumberField(TEXT("vz"))).Size();
+                if(Speed>5.5*(1.-Me->GetNumberField(TEXT("slowPct"))*.01))PendingPresses|=64;
+            }
+        }else if(TapC)bCrouchToggle=!bCrouchToggle;
+        if(bCrouchToggle)Held|=64;
+    }
     Bind(EKeys::LeftMouseButton,256);Bind(EKeys::E,512);Bind(EKeys::R,1024);Bind(EKeys::Q,2048);
     Bind(EKeys::F,4096);
     Bind(EKeys::G,8192);

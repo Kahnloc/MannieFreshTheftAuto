@@ -167,7 +167,7 @@ test('a vehicle can shield a player, and vehicle chain reactions retain their ow
   const {m,p,tick,target}=range(),q=target(0,-13.5);
   const bike=makeCar([0,-12,Math.PI/2,8],0);m.cars=[bike];p.p=-.04;
   tick(K.FIRE);repeat(25,()=>tick());
-  assert.equal(bike.hp,340);assert(!bike.burn);assert.equal(events(m,'armor')[0].n,35);assert.equal(q.hp,HP);
+  assert.equal(bike.hp,187);assert(!bike.burn);assert.equal(events(m,'armor')[0].n,188);assert.equal(q.hp,HP);
   // Stage an already weakened bike to exercise the chain reaction.
   m.dent(bike,bike.hp-20,p.id,1);
   const next=makeCar([2.4,-12,0,1],1);next.hp=15;m.cars.push(next);

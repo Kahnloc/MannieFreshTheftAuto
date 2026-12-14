@@ -14,15 +14,19 @@ function wear(asset,size,at,roll=0){
   });
   return wrapper
 }
-export function equipment(body,models,female,highlight){
+export function equipment(body,models,female,highlight,lookId){
   const [torso,head]=body.skeleton.bones;
-  head.add(wear(models.visor,[.19,.055,.157],[0,.131,female?.114:.099]));
+  if(lookId===undefined){
+    const frame=wear(models.visor,[.171,.05,.152],[0,.123,.049]);
+    head.add(frame)
+  }
+  if(lookId!==undefined&&![1,5].includes(lookId))return;
   // Mount the courier bag on a cross-body webbing strap. Both follow the
   // spine during twists, recovery and airtime. No change to the hit volume.
-  const back=female?-.088:-.126;
+  const back=female?-.114:-.129;
   const loop=[
-    [-.114,.644,-.096],[-.132,.628,.085],[-.08,.461,female?.198:.158],
-    [.071,.245,.177],[.152,.155,.119],[.163,.15,-.021],[.113,.226,back],
+    [-.114,.607,-.071],[-.132,.594,.059],[-.08,.461,female?.145:.161],
+    [.071,.245,.134],[.142,.155,.089],[.163,.15,-.021],[.113,.226,back],
     [-.085,.491,back-.041]
   ].map(p=>new V(...p));
   const curve=new T.CatmullRomCurve3(loop,true),pts=[],idx=[];

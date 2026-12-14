@@ -43,12 +43,19 @@ const wait=async (page,test,msg)=>{
           await page.waitForTimeout(450);
           await pin(page,'#go');
           await page.screenshot({path:'.work/menu-'+w+'.jpg',quality:88});
+          await pin(page,'#chooseLook');
+          await page.locator('#chooseLook').tap();
+          await pin(page,'#castGrid button:last-child');
+          await page.screenshot({path:'.work/picker-'+w+'.jpg',quality:88});
+          await page.locator('#castGrid button:last-child').tap();
+          assert.equal(await page.locator('#chooseLook span').textContent(),'Noa');
         }
       }
       await page.screenshot({path:'.work/'+name+'-start.jpg',quality:88});
       await pin(page,'#go');
       if(mobile)await page.locator('#go').tap();else await page.locator('#go').click();
       await page.locator('#hud').waitFor({state:'visible',timeout:18000});
+      if(name==='Fold')assert.equal([...s.game.people.values()].find(q=>q.name===name).lookId,5);
       if(mobile)await page.locator('#touchPad').waitFor({state:'visible',timeout:5000});
       console.log('Entered',name);
       return page;
@@ -57,6 +64,7 @@ const wait=async (page,test,msg)=>{
     const iphone=await enter(safari,devices['iPhone 15'],812,342,'iPhone',true);
     const pc=await enter(chrome,{},1280,720,'Desktop',false);
     assert.equal(s.game.people.size,3);
+    await iphone.bringToFront();
     await iphone.screenshot({path:'.work/iPhone-live.jpg',quality:87});
     await iphone.locator('[data-key=pause]').tap();
     await iphone.screenshot({path:'.work/iPhone-pause.jpg',quality:87});
@@ -65,6 +73,8 @@ const wait=async (page,test,msg)=>{
     const ios=[...s.game.people.values()].find(q=>q.name==='iPhone');
     await iphone.locator('[data-key=jump]').tap();
     await wait(iphone,()=>ios.y>0,'WebKit touch jump');
+    await fold.bringToFront();
+    await fold.locator('[data-key=fire]').waitFor({state:'visible'});
     const cdp=await fold.context().newCDPSession(fold);
     const fingers=new Map();
     async function touch(id,x,y){
@@ -74,11 +84,31 @@ const wait=async (page,test,msg)=>{
     }
     const me=[...s.game.people.values()].find(q=>q.name==='Fold');
     const x=me.x,z=me.z,a=me.a;
+    // A player just outside the camera can project a label far beyond the
+    // right edge. That must not expand the viewport or move the thumb split.
+    const widths=await fold.evaluate(()=>{
+      const label=document.createElement('div');
+      label.id='outside-camera';label.className='enemy';label.style.left='150%';
+      document.querySelector('#opponents').append(label);
+      return [innerWidth,document.querySelector('#touchPad').clientWidth];
+    });
+    assert.deepEqual(widths,[842,842],'offscreen player labels must stay clipped');
     await touch(1,155,244);await touch(2,540,150);
-    await touch(1,155,167);await touch(2,607,146);
-    await wait(fold,()=>Math.hypot(me.x-x,me.z-z)>.16&&Math.abs(me.a-a)>.08,'two thumb gesture failed');
+    // Interleave drag samples across frames, as two thumbs moving together do.
+    for(let i=1;i<=4;i++){
+      await touch(1,155,244-19*i);await touch(2,540+17*i,150-i);
+      await fold.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+    }
+    try{
+      await wait(fold,()=>Math.hypot(me.x-x,me.z-z)>.16&&Math.abs(me.a-a)>.08,'two thumb gesture failed');
+    }catch(error){
+      console.log('Gesture deltas',me.x-x,me.z-z,me.a-a,'hp',me.hp);
+      await fold.screenshot({path:'.work/gesture-failure.jpg'});
+      throw error;
+    }
     await fold.screenshot({path:'.work/Fold-live.jpg',quality:88});
     await touch(2,null);await touch(1,null);
+    await fold.evaluate(()=>document.getElementById('outside-camera').remove());
     const fire=await pin(fold,'[data-key=fire]'),ammo=me.ammo,angle=me.a;
     await touch(3,fire.x,fire.y);await touch(3,fire.x-53,fire.y-6);
     await wait(fold,()=>me.ammo<ammo&&Math.abs(me.a-angle)>.06,'fire and drag failed');

@@ -1,4 +1,4 @@
-BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 07
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 09
 =======================================================================
 
 Extract the whole folder before you start. Leave the console window open.
@@ -19,8 +19,26 @@ the link in Chrome or Safari. The Play here link only works on the host.
 Ctrl+C in the console ends the match. A new launch creates a new link.
 
 The game opens in a separate Chrome window when Chrome is installed.
-Press F11 for full screen. If Chrome is unavailable, the launcher tries Edge
-and then your default browser. You can also copy the Play here address.
+If Chrome is unavailable, the launcher tries Edge and then your default
+browser. You can also copy the Play here address.
+
+Use ENTER MATCH or RESUME for fullscreen keyboard protection. Chrome can
+then send Ctrl + W and Ctrl + Shift + W to the game. F11 alone leaves
+those browser shortcuts active. To play in a window, turn off Fullscreen
+shortcut protection under Controls and hold Z instead of Ctrl to crouch.
+If Chrome asks whether to leave during play, choose Cancel to keep playing.
+To close intentionally, press Esc to open the menu first.
+
+Select the portrait next to your callsign to choose a character. All six
+have the same stats. Press V in the match to see your character.
+
+Hold Ctrl or Z to crouch, or tap C to stay crouched. Tap C again
+to stand. Either Shift key cancels the toggle immediately. C still slides
+while sprinting, then you stand up. Ctrl stays active while held.
+
+Gold plus signs on the minimap mark grenade refills. Walk through one
+to recover two charges, up to three. If full, you leave it for others.
+Shared pickups return after 10 seconds.
 
 Use the top-right arrows in the lobby to preview the Ferrari 348 TB,
 Mercedes-Benz 190 E Evo II, Ducati 748 and Aprilia SXV 550. These are
@@ -37,8 +55,10 @@ Parked cars and bikes slide and spin when hit. Traffic can be knocked out
 of its lane and will try to steer back. Hard impacts can knock over bins,
 meters, hydrants and streetlights. Buildings and large scenery stay fixed.
 
-Vehicle durability is unchanged from the last playtest. Only the hardest
-impact in a 0.75-second pileup counts, capped at 15% of maximum durability.
+Comet and Sunburst destroy a fresh car in three direct hits or a motorcycle
+in two. You can mix hits from both. A damaged vehicle may explode sooner.
+Only the hardest crash in a 0.75-second pileup counts, capped at 15% of
+maximum durability.
 Fire starts at 10% durability. Press E to get out before the timer expires.
 Further hits can destroy it sooner. Motorcycle riders remain exposed.
 
@@ -53,7 +73,7 @@ impact preview. Click once per shot. R loads a round at a time, up to five.
 
 G throws a hand grenade. Hold G to preview its first bounce. Hold right
 mouse too for a short toss. Release G to throw or Q to cancel. The timer
-starts on release and lasts 2.5 seconds. Three per life, no cooldown.
+starts on release and lasts 2.5 seconds. Start with three, no cooldown.
 The blue guide ends at first contact or a burst in flight. On level ground
 the normal throw first bounces about 14 m away and the short toss about
 2 m away. The grenade can keep rolling. It deals 165 damage out to 2.75 m,
@@ -92,8 +112,9 @@ sensitivity or disable mild aim assist there. The match stays live.
 
 WINDOWS CONTROLS
   WASD              Move or steer. S brakes and then reverses.
-  Shift             Sprint forward
-  C                 Crouch, or slide while sprinting
+  Either Shift      Clear crouch toggle. Hold to sprint forward.
+  Ctrl or Z         Hold to crouch. Use Z in a browser window.
+  C                 Toggle crouch. Either control slides at sprint speed.
   Space             Jump, vault low obstacles or handbrake a vehicle
   F                 Activate the special selected in the lobby
   Mouse             Look

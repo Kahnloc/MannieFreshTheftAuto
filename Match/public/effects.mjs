@@ -1,6 +1,7 @@
 import * as T from './lib/three.js';
-import {lengths} from './objects.mjs';
+import {lengths,rear} from './objects.mjs';
 import {rng} from './city.mjs';
+import {launchEffects} from './launch-fx.mjs';
 import {blastEffects} from './blast.mjs';
 const V=T.Vector3;
 const jitter=()=>Math.random()-.5;
@@ -19,6 +20,7 @@ function cloudMap(haze){
 // follows authoritative positions and disappears with its snapshot ID.
 export function actionEffects(scene,camera,mobile=false){
   const blasts=blastEffects(scene,camera,mobile);
+  const launch=launchEffects(scene,camera,blasts.tile,mobile);
   const sparks=cloudMap(false),haze=cloudMap(true),lineGeo=new T.BoxGeometry(),core=new T.SphereGeometry(1,12,9);
   const glow=new T.PointLight(0xff9540,0,11),light=new T.PointLight(0xffbc69,0,16);scene.add(glow,light);
   const particles=[],flying=new Map();
@@ -56,6 +58,7 @@ export function actionEffects(scene,camera,mobile=false){
   }
   const ordinary=new T.MeshBasicMaterial({color:0xffe58b,toneMapped:false});
   const purple=new T.MeshBasicMaterial({color:0xd199ff,toneMapped:false});
+  const amber=new T.MeshBasicMaterial({color:0xffb954,toneMapped:false});
   const fleck=new T.MeshStandardMaterial({color:0x3d3d43,metalness:.46});
   function spawn(o,pos,vel,t,style){
     if(particles.length>255){if(o.isSprite)o.material.dispose();return}
@@ -76,9 +79,18 @@ export function actionEffects(scene,camera,mobile=false){
     }
   }
   function flash(e,held){
-    const length=lengths[e.gun]||.7,short=e.gun===0||e.gun===9;
-    const from=held?held.localToWorld(new V(0,.004,(short?.065:.174)-length)):new V(...e.o).add(new V(0,-.13,0));
+    const from=held?held.localToWorld(new V(0,.004,rear[e.gun]-lengths[e.gun])):new V(...e.o).add(new V(0,-.13,0));
     if(camera.position.distanceToSquared(from)>150*150)return;
+    if(e.gun===5||e.gun===6){
+      const axis=held?new V(0,0,-1).transformDirection(held.matrixWorld):
+        e.velocity?new V(...e.velocity).normalize():camera.getWorldDirection(new V());
+      launch.fire(e,from,axis);
+      if(!e.confirmed){
+        glow.position.copy(from);glow.color.set(e.electric?0x55dfff:e.gun===5?0xff762c:0xffbf65);
+        glow.intensity=e.gun===5?14:8
+      }
+      return
+    }
     if(!e.confirmed){
       glow.position.copy(from);glow.color.set(e.electric?0x52d9ff:0xff9540);glow.intensity=e.delivery==='PROJECTILE'?12:4.1;
       pop(from,e.electric?0x29ddff:0xffba5a,e.electric?.49:.34,.072);pop(from,0xfff4d1,.113,.061);
@@ -99,17 +111,22 @@ export function actionEffects(scene,camera,mobile=false){
   function boom(e){
     let p=new V(...e.o),range=camera.position.distanceTo(p);
     if(range>200)return 0;
-    const vehicle=e.vehicle>=0;
+    const vehicle=e.vehicle>=0,launcher=e.gun===5||e.gun===6;
+    flashTime=.57;
     light.position.copy(p);light.position.y+=.84;
-    light.intensity=vehicle?1420:770;light.color.set(vehicle?0xff7e2a:0xffae4a);
+    light.intensity=vehicle?2320:launcher?(e.gun===5?1380:895):770;light.color.set(vehicle?0xff7e2a:0xffae4a);
     pop(p,0xff9d36,vehicle?9:6.4,.25);pop(p,0xfff4d6,vehicle?4.85:3.25,.132);
-    blasts.boom(p,vehicle,e.gun===-2,range>70);
+    blasts.boom(p,vehicle,e.gun===-2,range>70,e.gun);
+    if(vehicle||launcher)launch.burst(e,p,range>85);
     return Math.min(.89,(vehicle?8.3:6.8)/Math.max(1,range))
   }
   function vehicle(pos,drift=false){
     pop(pos,drift?0xbbbdc0:0x453e40,drift?.67:.93,drift?.68:1.6,new V(jitter(),drift?.42:2,jitter()),true,drift?.32:.66)
   }
-  function update(shots,dt){
+  // Reuse the transient local light for the nearest burning shell between
+  // explosions. Wreck timers are replicated, so late joiners also see it.
+  let pulse=0,flashTime=0;
+  function update(shots,dt,vehicles=[]){
     blasts.update(dt);
     for(const o of bolts)if(o.line.visible){
       o.line.material.opacity=Math.max(0,1-o.age/.135);
@@ -120,22 +137,16 @@ export function actionEffects(scene,camera,mobile=false){
       const {id,gun}=shot,target=new V(...shot.o);
       let f=flying.get(id);
       if(!f){
-        const mesh=new T.Mesh(core,shot.electric?ion:gun===6?purple:ordinary);mesh.scale.setScalar(.083);
+        const mesh=new T.Mesh(core,shot.electric?ion:gun===6?amber:ordinary);mesh.scale.setScalar(.083);
         mesh.position.copy(target);scene.add(mesh);f={mesh,t:0,last:target.clone()};flying.set(id,f)
       }
       const pos=f.mesh.position;pos.lerp(target,1-Math.exp(-dt*49));
-      const length=f.last.distanceTo(pos);
-      if(length>.27){
-        if(shot.electric)arc(f.last,pos,.15);
-        const count=Math.min(7,Math.ceil(length/.38));
-        for(let i=0;i<count;i++){
-          const p=f.last.clone().lerp(pos,i/count);
-          pop(p,shot.electric?0x44dfff:gun===6?0x9356ff:0xff8f27,.47,.19);
-          if(i%2===0)pop(p,0xb2a998,.21,.53,new V(jitter()*.38,.29,jitter()*.38),true,.45)
-        }
-        f.last.copy(pos)
+      if(shot.electric&&f.last.distanceToSquared(pos)>.27**2){
+        arc(f.last,pos,.15);f.last.copy(pos)
       }
+      launch.flight(shot,pos)
     }
+    launch.update(dt);
     for(let i=particles.length-1;i>=0;i--){
       const f=particles[i],{o,vel,style}=f;
       if(f.age>=f.t){scene.remove(o);if(o.isSprite)o.material.dispose();particles.splice(i,1);continue}
@@ -148,7 +159,23 @@ export function actionEffects(scene,camera,mobile=false){
       else o.scale.copy(f.size).multiplyScalar(1-phase);
       o.position.addScaledVector(vel,Math.min(f.age,dt));f.age+=dt
     }
-    glow.intensity*=Math.exp(-dt*21);light.intensity*=Math.exp(-dt*8)
+    pulse+=dt;flashTime-=dt;
+    glow.intensity*=Math.exp(-dt*21);light.intensity*=Math.exp(-dt*8);
+    if(flashTime<=0){
+      let best=56*56,source=null;
+      for(const c of vehicles){
+        if(!c.burn&&!(c.down>300))continue;
+        const d=(camera.position.x-c.x)**2+(camera.position.z-c.z)**2;
+        if(d<best){best=d;source=c}
+      }
+      if(source){
+        const c=source;
+        light.position.set(c.x+Math.sin(c.a)*.74,1.77,c.z-Math.cos(c.a)*.74);
+        light.color.set(0xff6518);
+        const power=c.down?94*Math.min(1,(c.down-300)/120):32;
+        light.intensity=power*(.94+.16*Math.sin(23*pulse)+.11*Math.sin(43*pulse))
+      }
+    }
   }
   return {flash,boom,crash:blasts.crash,vehicle,update,electricBurst}
 }

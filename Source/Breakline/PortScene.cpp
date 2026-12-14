@@ -641,6 +641,20 @@ void APortPawn::Present(float Dt)
     }
     const auto& Missing=Snapshot->GetObjectField(TEXT("missing"));
     int32 Index=-1;
+    if(Data->HasField(TEXT("refills"))){
+        for(const auto& Val:Data->GetArrayField(TEXT("refills"))){
+            ++Index;
+            const auto& B=Val->AsArray();
+            const FVector P=FVector(-N(B,1),N(B,0),N(B,2))*100.;
+            const double Range=FVector::Dist(Goal,P);
+            if(Range>7500.||Missing->HasField(FString::Printf(TEXT("frag%d"),Index)))continue;
+            LocalModel(TEXT("refill"),P+FVector(0.,0.,83.+7.*FMath::Sin(Time*3.+Index)),FRotator(0.,Time*55.,0.),1.);
+            if(!Driving&&Prompt.IsEmpty()&&Range<500.){
+                Prompt=Me->GetIntegerField(TEXT("grenades"))<3?TEXT("GRENADES  +2"):TEXT("GRENADES  FULL");
+            }
+        }
+        Index=-1;
+    }
     for(const auto& Val:Data->GetArrayField(TEXT("items"))){
         ++Index;
         const auto& B=Val->AsArray();

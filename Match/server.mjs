@@ -12,6 +12,7 @@ import {onlineAccess} from './invites.mjs';
 import ws from './vendor/ws/index.js';
 import {Match} from './game.mjs';
 import {clamp} from './public/city.mjs';
+import {K} from './public/sim.mjs';
 const root=fileURLToPath(new URL('public/',import.meta.url));
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.jpg':'image/jpeg','.hdr':'image/vnd.radiance','.txt':'text/plain','.ttf':'font/ttf','.svg':'image/svg+xml'};
 const defaultBots=6;
@@ -67,7 +68,7 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
       if(!state.id){
         if(msg?.type!=='join'||msg.room!==room||msg.version!==1||clients.size>=16)return sock.close(1008,'Check room code, client version or capacity');
         let name=String(msg.name||'').replace(/[^A-Za-z0-9 _.-]/g,'').trim().slice(0,15)||'Runner';
-        state.id=game.add(name,false,msg.tool).id;clients.set(sock,state);
+        state.id=game.add(name,false,msg.tool,msg.lookId).id;clients.set(sock,state);
         if(clients.size===1)for(let i=0;i<bots;i++)game.add(['Nova','Jett','Milo','Zia','Rush','Alba','Len','Iris'][i]+' [AI]',true);
         sock.send(JSON.stringify({type:'hello',id:state.id,invite:online?access.link:req.socket.remoteAddress==='127.0.0.1'?invite:'',bots}));
         sock.send(JSON.stringify(game.snapshot(true)));return
@@ -95,7 +96,7 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
         if(now-c.last>30000){s.terminate();continue}
         let next=c.q.shift();
         if(next)c.held=next;
-        if(c.held)commands.set(c.id,now-c.last>260?{...c.held,k:16384}:c.held)
+        if(c.held)commands.set(c.id,now-c.last>260?{...c.held,k:K.CANCEL,stale:true}:c.held)
       }
       game.step(commands);
       if(game.tick%3===0){
