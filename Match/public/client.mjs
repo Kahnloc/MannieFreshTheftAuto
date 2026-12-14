@@ -1,4 +1,5 @@
 import {city,district,fleet,clamp} from './city.mjs';
+import {venueAt} from './venues.mjs';
 import {DT,K,HP,SPRING_COOLDOWN,TERSLA_ACTIVE,TERSLA_COOLDOWN,abilities,gear,makeCar,interactable,motion,wrap,cone,aimStep,combatStep,delivery,fireMode,eye} from './sim.mjs';
 import {renderCity} from './scene.mjs';
 import {MotionBuffer,pendingInput} from './net-motion.mjs';
@@ -501,6 +502,18 @@ function minimap(p){
   }
   c.fillStyle='#34445b';
   for(let b of w.near(p.x,p.z,124))if(b.h>4&&b.r-b.l>5)c.fillRect(b.l,b.t,b.r-b.l,b.f-b.t);
+  for(const v of w.venues){
+    if(Math.abs(v.x-p.x)>145||Math.abs(v.z-p.z)>145)continue;
+    c.fillStyle='#172738';c.fillRect(v.x-v.w/2,v.z-v.d/2,v.w,v.d);
+    c.fillStyle='#'+v.tint;
+    for(const b of v.parts){
+      if(b.b>1.8||b.h<1)continue;
+      c.globalAlpha=b.h<3?.45:.93;
+      const width=Math.max(b.w,1.55),depth=Math.max(b.d,1.55);
+      c.fillRect(b.x-width/2,b.z-depth/2,width,depth)
+    }
+    c.globalAlpha=1
+  }
   c.fillStyle='#5fdcf5';
   for(let v of game.vehicles)if(!v.down&&!v.driver&&Math.abs(p.x-v.x)<120)c.fillRect(v.x-2.6,v.z-2.6,5,5);
   c.fillStyle='#fff6c4';for(let i=0;i<w.items.length;i++){
@@ -521,7 +534,7 @@ function minimap(p){
 }
 function hud(){
   let p=game.me,g=gear[p.gun],car=game.vehicles[p.car],target=interactable(p,w,game.vehicles,game.missing),kind=p.tool;
-  $('district').textContent=district(p.x,p.z);
+  $('district').textContent=(p.y<4.4&&venueAt(w.venues,p.x,p.z)?.name)||district(p.x,p.z);
   feed=feed.filter(r=>r[1]>time).slice(0,4);$('feed').innerText=feed.map(r=>r[0]).join('\n');
   $('nick').textContent=p.shield?'Protected':p.name;
   $('hp').textContent=Math.ceil(p.hp);$('bar').firstElementChild.style.width=p.hp*100/HP+'%';

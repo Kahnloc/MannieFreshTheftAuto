@@ -18,6 +18,7 @@ import {plaza} from './plaza.mjs';
 import {strand} from './strand.mjs';
 import {optics} from './optics.mjs';
 import {architecture as skyline} from './architecture.mjs';
+import {interiors} from './interiors.mjs';
 import {architecture,daylight,streetProps} from './environment.mjs';
 import {fleet,clamp,isBike} from './city.mjs';
 import {EYE,height,gear,sceneRay,look,wrap,playerRay,carRay,eye,castNames} from './sim.mjs';
@@ -41,9 +42,10 @@ export function aimPoint(world,player,people,cars,dir){
 }
 export async function renderCity(canvas,w,mobile=false){
   const renderer=new T.WebGLRenderer({canvas,antialias:!mobile,powerPreference:'high-performance'});
-  const scene=new T.Scene(),cam=new T.PerspectiveCamera(72,1,.033,4700),sun=new T.DirectionalLight(0xffd3a0,4.34);
-  scene.fog=new T.FogExp2(0xb3cde1,.00210);
-  scene.add(cam,sun,sun.target,new T.HemisphereLight(0xbddcff,0xf0c399,1.085));
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(72,1,.033,4700),sun=new T.DirectionalLight(0xffd4a6,5.17);
+  scene.fog=new T.FogExp2(0xbacddd,.00226);
+  const hemi=new T.HemisphereLight(0xbedcff,0xf3be94,.926);
+  scene.add(cam,sun,sun.target,hemi);
   sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.023;
   Object.assign(sun.shadow.camera,{left:-57,right:57,top:57,bottom:-57,near:.1,far:360});
   sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00012;
@@ -56,6 +58,7 @@ export async function renderCity(canvas,w,mobile=false){
   models.probe=maps.probe;
   models.mobile=mobile;
   const updateArchitecture=skyline(scene,w,maps),expose=optics(renderer),beach=strand(scene,w,maps);
+  const indoor=interiors(scene,w,maps,mobile,hemi);
   const garden=plaza(scene,w,maps,painted),shops=terrace(scene,w,maps,painted);
   let profile=mobile?'fast':'high';
   if(mobile)sun.shadow.mapSize.set(768,768);
@@ -75,6 +78,7 @@ export async function renderCity(canvas,w,mobile=false){
   addEventListener('resize',resize);resize();
   const batches=new Map(),groups=[],materials=new Map(),temp=new T.Object3D();
   for(let b of w.boxes){
+    if(w.roomBoxes.has(b))continue;
     // The native bake keeps the generic beach and ocean surfaces.
     if(b[7]===0&&b[2]===1030)b=[...b.slice(0,7),9,b[8]];
     if(b[7]===8)b=[b[0],-.82,...b.slice(2)];
@@ -239,7 +243,7 @@ export async function renderCity(canvas,w,mobile=false){
   }
   function draw(game,dt,time){
     const {me:p,people,third,vehicles:states,missing}=game,live=!!p;
-    bounce.intensity=live?0:1.12;
+    bounce.intensity=live?.18:1.12;
     if(!live){
       // Keep the vehicles at their true parking positions. Move only the
       // menu camera, shifting the subject clear of the entry controls.
@@ -360,6 +364,7 @@ export async function renderCity(canvas,w,mobile=false){
     refills(cam,time,missing,live);
     maps.seconds.value=time;
     cam.updateProjectionMatrix();populate(cam.position,profile,game.tick,dt);updateArchitecture(cam.position,profile);
+    indoor(cam.position,profile,live);
     beach(cam.position,profile);garden(cam.position,profile);shops(cam.position,profile);signals(cam.position,game.tick);
     sun.target.position.set(Math.round(cam.position.x/4)*4,0,Math.round(cam.position.z/4)*4);
     sun.position.copy(sun.target.position).add(new V(-85,73,68));

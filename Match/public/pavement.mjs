@@ -223,7 +223,12 @@ const concrete=`
   vec2 uvw=abs(axis.y)>.5?wp.xz:face;
   vec3 stone=texture2D(concreteMap,uvw*.25).rgb;
   float stain=texture2D(patchMap,uvw*vec2(.21,.1)).g;
+  vec3 plaster=texture2D(plasterMap,uvw*.4).rgb;
+  float drip=texture2D(concreteMap,uvw*vec2(.28,.028)).r;
   float foot=1.-smoothstep(.01,.76,wp.y);
+  float cap=1.-smoothstep(0.,.23,.5*dims.y-abs(wp.y-midpoint.y));
+  diffuseColor.rgb*=mix(vec3(.56)+plaster*1.25,vec3(.86,.78,.71)+drip*.5,cap*.59);
+  diffuseColor.rgb*=.84+.56*drip;
   diffuseColor.rgb*=clamp(.48+2.34*stone,.45,1.4)*mix(1.,.33+stain*1.72,foot);
 `;
 

@@ -1,6 +1,6 @@
 import {PLAYER_SCALE,STAND,CROUCH,SLIDE,advancePose,playerRay} from './hit-rig.mjs';
 export {playerRay,playerProximity} from './hit-rig.mjs';
-import {fleet,HALF_X,HALF_Z,clamp,isBike,collisionHeight} from './city.mjs';
+import {fleet,HALF_X,HALF_Z,ARENA_HALF,inArena,clamp,isBike,collisionHeight} from './city.mjs';
 export const DT=1/60, EYE=1.59*PLAYER_SCALE, R=.36, TAU=Math.PI*2;
 export const HP=250, SPRINT=6.6, SPRING_COOLDOWN=420;
 export const FRAG_CAP=3, REFILL_AMOUNT=2, REFILL_TICKS=600;
@@ -255,6 +255,10 @@ export function carSize(c){
   const m=fleet[c.t],s=Math.abs(Math.sin(c.a)),q=Math.abs(Math.cos(c.a));
   return [(q*m[5]+s*m[6])*.5,collisionHeight(c.t),(q*m[6]+s*m[5])*.5]
 }
+export function canDriveHere(c){
+  const [rx,,rz]=carSize(c);
+  return inArena(c.x,c.z,rx,rz)
+}
 export function carRay(c,o,d,max){
   const m=fleet[c.t],s=Math.sin(c.a),q=Math.cos(c.a),x=o[0]-c.x,z=o[2]-c.z;
   return segment([x*q+z*s,o[1],z*q-x*s],[d[0]*q+d[2]*s,d[1],d[2]*q-d[0]*s],[-m[5]/2,0,-m[6]/2,m[5]/2,collisionHeight(c.t),m[6]/2],max)
@@ -399,11 +403,22 @@ export function coastCar(c,w,cars){
 }
 // Prediction can update its own car, never the other driver's velocity,
 // damage or score. Return contact details to the host for the second body.
-export function advanceCar(c,w,cars,prev=c.a){
-  const q=Math.cos(c.a),s=Math.sin(c.a),vx=s*c.s+q*c.drift,vz=-q*c.s+s*c.drift;
+export function advanceCar(c,w,cars,prev=c.a,controlled=!!c.driver){
+  const q=Math.cos(c.a),s=Math.sin(c.a);
+  let vx=s*c.s+q*c.drift,vz=-q*c.s+s*c.drift;
+  const bounds=controlled?carSize(c):null;
   const steps=Math.max(1,Math.ceil(Math.hypot(vx,vz)*DT/.48));
   for(let i=0;i<steps;i++){
-    const x=c.x+vx*DT/steps,z=c.z+vz*DT/steps;
+    let x=c.x+vx*DT/steps,z=c.z+vz*DT/steps;
+    if(bounds&&!inArena(x,z,bounds[0],bounds[2])){
+      // Slide along the invisible perimeter. Cancel only outward velocity,
+      // without a crash impulse, vehicle damage or camera shake.
+      const ax=ARENA_HALF-bounds[0],az=ARENA_HALF-bounds[2];
+      if(Math.abs(x)>ax&&x*vx>0)vx=0;
+      if(Math.abs(z)>az&&z*vz>0)vz=0;
+      x=clamp(x,-ax,ax);z=clamp(z,-az,az);
+      c.s=s*vx-q*vz;c.drift=q*vx+s*vz
+    }
     const contact=obstruction(c,x,z,w,cars,q,s);
     if(contact){
       const {nx,nz,other}=contact;
@@ -456,7 +471,7 @@ function drive(p,c,k,w,cars){
   const delta=spec[4]*steering*c.lean*DT*Math.sign(c.s)*(brake?1.52:1)/(1+speed*.023);
   c.a=wrap(c.a+delta);
   c.drift=(c.drift-delta*c.s)*(1-traction);
-  const impact=advanceCar(c,w,cars,prev);
+  const impact=advanceCar(c,w,cars,prev,true);
   const q=Math.cos(c.a),s=Math.sin(c.a);
   p.rideYaw=c.a;p.lean=c.lean;
   p.x=c.x;p.z=c.z;p.y=0;p.vx=s*c.s+q*c.drift;p.vz=-q*c.s+s*c.drift;p.vy=0;
@@ -605,8 +620,12 @@ export function motion(p,input,w,cars,onSpring,onTersla){
       let lo=axis==='x'?b.l:b.t,hi=axis==='x'?b.r:b.f;
       p[axis]=p[axis]<(lo+hi)/2?lo-R:hi+R;p[v]=0;p.slide=0;
     }
+    const limit=ARENA_HALF-R;
+    if(Math.abs(p[axis])>limit){
+      p[axis]=clamp(p[axis],-limit,limit);
+      if(p[axis]*p[v]>0)p[v]=0
+    }
   }
-  p.x=clamp(p.x,1-HALF_X,HALF_X-1);p.z=clamp(p.z,1-HALF_Z,HALF_Z-1);
   const old=p.y;p.vy-=23*DT;p.y+=p.vy*DT;p.floor=false;
   let floor=0;
   for(let b of local)if(inside(b,p.x,p.z,R)){
@@ -627,12 +646,12 @@ export function interactable(p,w,cars,unavailable){
   if(p.car>=0)return ['exit',p.car];
   let best=5.3,found=null;
   for(let c of cars)if(!c.down&&!c.driver){
-    let d=dist(c,p);if(d<best&&d<(c.auto?5.3:3.7)&&p.y<2.7){best=d;found=['drive',c.id]}
+    let d=dist(c,p);if(d<best&&d<(c.auto?5.3:3.7)&&p.y<2.7&&canDriveHere(c)){best=d;found=['drive',c.id]}
   }
   for(let i=0;i<w.items.length;i++){
     if(unavailable[i])continue;
     let [x,z,y]=w.items[i],d=Math.hypot(p.x-x,p.z-z,p.y-y);
-    if(d<Math.min(best,2.75)){best=d;found=['grab',i]}
+    if(d<Math.min(best,2.75)&&inArena(x,z)){best=d;found=['grab',i]}
   }
   return found
 }

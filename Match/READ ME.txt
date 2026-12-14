@@ -1,8 +1,17 @@
-BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 10
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 11
 =======================================================================
 
 Extract the whole folder before you start. Leave the console window open.
 Use a fresh launcher for this build. An older match will keep its old rules.
+
+The playable area is 280 by 280 metres. An invisible boundary beyond
+the perimeter streets keeps players, bots and driven vehicles together.
+Through traffic and the rest of the city stay visible.
+
+At the central intersection, enter Tideline Hotel to the northwest, Río
+Club to the southwest or Helios Gallery to the southeast. The minimap
+shows their floors in gold, pink and aqua. Use the wide doors on any
+side or jump through the open window bays. Upper floors stay closed.
 
 All six characters are 6.5% larger on foot. They still share 250 HP and the
 same movement speed. Hit regions follow the head, torso, arms, legs and feet.
@@ -137,4 +146,3 @@ floor rings mark weapons. Jump pads have three mint bars. Shooting ends
 spawn protection. If you are eliminated, you rejoin after three seconds.
 
 Original prototype. See CREDITS.md for asset and software credits.
-

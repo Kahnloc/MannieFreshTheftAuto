@@ -2,9 +2,27 @@
 
 An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
 
-## Playtest 10
+## Playtest 11
 
-Start a fresh match and look for **PLAYTEST 10** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.
+Start a fresh match and look for **PLAYTEST 11** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.
+
+### Sol Plaza interiors
+
+The invisible perimeter is 140 metres from the central crossing in each direction. The 280 × 280 metre play area includes the four blocks, their perimeter roads, all 16 spawn points, 26 equipment pickups, 22 grenade refills and two fixed launch pads. Players, bots and occupied vehicles stay inside. You can slide along the boundary or reverse away without taking crash damage. Background traffic continues across the edge.
+
+From the main crossing, look for the three illuminated entrances. The minimap shows each floor plan and the district label changes indoors. The northeast corner remains an outdoor plaza.
+
+| Building | Position | Minimap | Routes and landmarks |
+| --- | --- | --- | --- |
+| Tideline Hotel | Northwest | Gold | Cut through reception, pass the lifts or flank through the two side lounges. |
+| Río Club | Southwest | Pink | Cross the dance floor, jump onto the DJ stage or circle the bar through the booths. |
+| Helios Gallery | Southeast | Aqua | Weave around the sculpture plinths and use the exhibition walls to approach from another angle. |
+
+Each ground floor has four wide entrances, eight vaultable window bays and a pickup. Bots can enter from the street, switch to a window when a door is blocked, break line of sight behind furniture and return to street patrols. Window sills stop low shots. The upper floors and other storefronts remain scenery.
+
+The browser adds new stone, plaster, wood and tile surfaces, planted balconies, fire escapes, more detailed street fronts and lit venue signs. Stationary light spill and contact shade complement dynamic shadows and a local light on moving actors. The portable build includes smaller mobile texture sets. The Unreal export shares the revised collision and simplified shell geometry. Detailed interior art and lighting are currently browser features.
+
+### Previous combat and networking changes
 
 - All six characters are 6.5% larger on foot. A little extra sky light separates distant silhouettes from the street. The scale stays fixed at all distances. Riders keep their seat fit and first-person hands keep their camera rig.
 - The server checks fourteen body regions from the animated joints, including crouched, sliding and airborne poses. Arms and boots count as regular hits. Only the head gives critical damage on eligible profiles. Cosmetic flinches do not move the critical zone. Characters still share the same 250 HP and movement speed, following the all-round role of the [Medium build](https://www.thefinals.wiki/wiki/Builds). The scale is a Port Sol tuning choice.
@@ -161,7 +179,7 @@ The match continues during the menu. Blue map markers represent vehicles, red ma
 
 ## What to test
 
-The city covers 1,500 × 2,000 metres. Spawns cluster around the centre, then follow the action when the group moves. Buildings are solid facades. Port Sol has roads, alleys, plazas, jump pads, low cover, vegetation, 322 weapon pickups, 208 grenade refills and 335 vehicle slots across thirteen models. The 187 traffic vehicles follow crossing lanes with alternating priority. The other 148 start parked. Take over moving traffic with E. Occupied player vehicles cannot be stolen. Crashes use relative impact speed and vehicle mass. Direct hits and blasts can damage the front, rear and both sides. Damage reduces acceleration, traction and steering. At 10% durability or lower, a surviving vehicle burns for up to eight seconds. Press E to escape. A wreck is replaced after twelve seconds. Driving uses a kinematic arcade model with speed-dependent steering, lateral slip, braking, bike lean and impact response. Traffic follows fixed streets and wraps at the bounds. Dents, cracked glass and wheel damage approximate the four replicated panel values. This is not a soft-body simulation. There are no pedestrians, interiors or building destruction.
+The visible city covers 1,500 × 2,000 metres. All match spawns stay in Sol Plaza. The three central venues have playable ground floors. The full city data includes 325 weapon pickups, 208 grenade refills and 335 vehicle slots across thirteen models. Only locations inside the central perimeter are playable. The 187 traffic vehicles follow crossing lanes with alternating priority. The other 148 start parked. Take over moving traffic with E. Occupied player vehicles cannot be stolen. Crashes use relative impact speed and vehicle mass. Direct hits and blasts can damage the front, rear and both sides. Damage reduces acceleration, traction and steering. At 10% durability or lower, a surviving vehicle burns for up to eight seconds. Press E to escape. A wreck is replaced after twelve seconds. Driving uses a kinematic arcade model with speed-dependent steering, lateral slip, braking, bike lean and impact response. Traffic follows fixed streets and wraps at the bounds. Dents, cracked glass and wheel damage approximate the four replicated panel values. This is not a soft-body simulation. There are no pedestrians or building destruction.
 
 All players have 250 HP, a 6.6 m/s sprint, the same movement and the same initial weapons. No class-specific stats. Dash gives a brief directional burst, Launch adds height, and Barricade creates cover for eight seconds when space allows. First shot or vehicle entry ends the two-second spawn shield. Healing starts after nine seconds without damage. Eliminations trigger a roughly three-second respawn. Play continues indefinitely. There is a 16-human connection limit, with optional bots, intended for small friend groups. That limit is not a measured capacity guarantee.
 

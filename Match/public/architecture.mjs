@@ -1,9 +1,10 @@
 import * as T from './lib/three.js';
 import {BLOCK} from './city.mjs';
+import {STONE,ALLOY,CURTAIN,VENT,LIGHT,GLAZING,CANVAS,PLASTER,GARDEN,HOTEL,CLUB,ART,FAN,SHUTTER,
+  facadeAtlas,podium,bays} from './facades.mjs';
 
 // All dimensions are metres. The source building envelopes and their two
 // street-facing elevations belong to city.mjs. Leave those envelopes intact.
-const STONE=0,ALLOY=1,CURTAIN=2,VENT=3,LIGHT=4,GLAZING=5,CANVAS=6;
 const steel=0x839097,ink=0x25333b,reveal=0x14242b,pearl=0xe1ded0,brass=0xb48c59;
 const limestone=[0xded8c9,0xe2d3c0,0xa8b1b1,0xc9b19b,0xe8e5dc];
 const mullions=[0x3b4c54,0x41454a,0x4a514e,0x8b7961];
@@ -16,7 +17,8 @@ const tau=2*Math.PI;
 // metres, keeping cylinder windows and shade cloth in scale across lots.
 function finishes(maps){
   const material=new T.MeshStandardMaterial({roughness:.64,metalness:.1});
-  const shared='flat varying vec4 trimFinish; varying vec3 trimPoint,trimFace,trimNormal;';
+  const atlas=facadeAtlas();
+  const shared='flat varying vec4 trimFinish; varying vec3 trimPoint,trimFace,trimNormal; varying vec2 trimUV;';
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shared+'\nattribute vec4 architectureData;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       #include <project_vertex>
@@ -25,14 +27,21 @@ function finishes(maps){
       vec3 span=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       trimNormal=normalize(mat3(instanceMatrix)*(normal/(span*span)));
       float across=abs(normal.x)>.5?span.z:span.x;
-      if(trimFinish.w>9.5){across=(span.x+span.z)*1.5707963;trimFinish.w-=10.;}
+      if(trimFinish.w>=100.){across=(span.x+span.z)*1.5707963;trimFinish.w-=100.;}
       trimFace=vec3(uv.x*across,uv.y*span.y,abs(normal.y));
+      trimUV=uv;
       if(trimFinish.w==2.)trimFace.xy=uv*max(vec2(1.),floor(vec2(across/1.77,span.y/3.4)+.5));
     `);
-    shader.uniforms.trimStone={value:maps.cement};
+    shader.uniforms.trimStone={value:maps.stone??maps.cement};
+    shader.uniforms.trimStoneN={value:maps.stoneN??maps.cementN};
+    shader.uniforms.trimStoneR={value:maps.stoneR??maps.cementR};
+    shader.uniforms.trimPlaster={value:maps.plaster??maps.cement};
+    shader.uniforms.trimPlasterN={value:maps.plasterN??maps.cementN};
+    shader.uniforms.trimPlasterR={value:maps.plasterR??maps.cementR};
+    shader.uniforms.trimArtwork={value:atlas};
     shader.uniforms.trimEnv={value:maps.env};
     shader.fragmentShader=shared+`
-      uniform sampler2D trimStone,trimEnv;
+      uniform sampler2D trimStone,trimStoneN,trimStoneR,trimPlaster,trimPlasterN,trimPlasterR,trimArtwork,trimEnv;
       float trimGap(float p,float width){
         float footprint=fwidth(p);
         float delta=min(.49,footprint*.55+.001);
@@ -57,16 +66,23 @@ function finishes(maps){
         float trimStyle=trimFinish.w;
         vec3 finishColor=trimFinish.rgb;
         float finishMetal=.06,finishRough=.75;
-        vec3 trimLight=vec3(0.);
-        if(trimStyle==0.){
-          vec2 surface=vec2(trimPoint.x+trimPoint.z,trimPoint.y);
-          if(trimFace.z>.62)surface=trimPoint.xz;
-          vec3 texel=texture2D(trimStone,surface*.24).rgb;
-          finishColor*=clamp(.64+texel*1.78,.59,1.26);
-        }else if(trimStyle==1.){
+        vec3 trimLight=vec3(0.),trimBump=vec3(0.);
+        if(trimStyle==${STONE}.||trimStyle==${PLASTER}.){
+          bool stone=trimStyle==${STONE}.;
+          vec3 tangent=abs(trimNormal.x)>.5?vec3(0.,0.,1.):vec3(1.,0.,0.);
+          vec3 up=trimFace.z>.62?vec3(0.,0.,1.):vec3(0.,1.,0.);
+          vec2 surface=vec2(dot(tangent,trimPoint),dot(up,trimPoint))*(stone?.212:.39);
+          vec3 tile=stone?texture2D(trimStone,surface).rgb:texture2D(trimPlaster,surface).rgb;
+          vec2 relief=(stone?texture2D(trimStoneN,surface).xy:texture2D(trimPlasterN,surface).xy)*2.-1.;
+          trimBump=(tangent*relief.x+up*relief.y)*(stone?.91:.54);
+          finishColor*=stone?clamp(.37+tile*1.39,.36,1.31):clamp(.45+tile*.91,.56,1.23);
+          finishColor*=.52+.48*smoothstep(.08,1.3,trimPoint.y);
+          finishRough=clamp(stone?texture2D(trimStoneR,surface).g:texture2D(trimPlasterR,surface).g,.43,.95);
+        }else if(trimStyle==${ALLOY}.){
           finishMetal=.57;finishRough=.36;
-          finishColor*=.90+.10*trimFace.z;
-        }else if(trimStyle==2.){
+          float seam=trimGap(trimFace.x/2.65,.004);
+          finishColor*=(.90+.10*trimFace.z)*(.58+.42*seam);
+        }else if(trimStyle==${CURTAIN}.){
           vec2 bay=trimFace.xy;
           vec2 tile=floor(bay);
           vec3 q=fract(tile.xyx*vec3(.107,.097,.133));
@@ -78,20 +94,54 @@ function finishes(maps){
           finishColor=mix(vec3(.065,.083,.087),finishColor*(.73+.42*room-.37*spandrel)+.11*blinds,pane);
           finishMetal=.22+.09*pane;finishRough=.42-.22*pane;
           trimLight=trimReflection((room-.5)*.012)*pane*(1.-.37*spandrel);
-        }else if(trimStyle==3.){
+        }else if(trimStyle==${VENT}.){
           float slat=trimGap(trimFace.y/.157,.19);
           finishColor*=mix(.35,1.,slat);
           finishMetal=.39;finishRough=.49;
-        }else if(trimStyle==5.){
+        }else if(trimStyle==${GLAZING}.){
           finishColor*=.53+.47*smoothstep(.12,1.6,trimPoint.y);
           finishMetal=.43;finishRough=.134;
           trimLight=trimReflection(0.)*(.27+.33*smoothstep(.16,2.,trimPoint.y));
-        }else if(trimStyle==6.){
+        }else if(trimStyle==${CANVAS}.){
           float stripe=trimGap(trimFace.x/.39,.123);
           finishColor=mix(vec3(.56,.47,.32),finishColor,stripe);
+        }else if(trimStyle==${GARDEN}.){
+          vec2 tile=vec2(fract(trimFace.x*.189),trimUV.y);
+          vec4 leaves=textureGrad(trimArtwork,vec2(tile.x,.003+.244*tile.y),
+            dFdx(vec2(trimFace.x*.189,trimUV.y*.244)),dFdy(vec2(trimFace.x*.189,trimUV.y*.244)));
+          if(leaves.a<.34)discard;
+          finishColor*=leaves.rgb*1.26;
+          trimLight=finishColor*.185;
+        }else if(trimStyle>=${HOTEL}.&&trimStyle<=${ART}.){
+          vec2 location=trimUV*vec2(.995,.243)+vec2(.0025,.0035+.25*(${ART+1}.-trimStyle));
+          vec3 printColor=texture2D(trimArtwork,location).rgb;
+          finishColor*=printColor;
+          finishRough=.47;
+          trimLight=printColor*(trimStyle==${ART}.?.24:trimStyle==${CLUB}.?1.45:.81);
+        }else if(trimStyle==${FAN}.){
+          float r=length((trimUV-.5)*vec2(1.42,1.));
+          float grill=trimGap(trimUV.y*24.,.18);
+          float ring=trimGap(r*14.,.145);
+          finishColor*=mix(.076+.18*grill*ring,1.,smoothstep(.39,.415,r)+1.-smoothstep(.065,.087,r));
+          finishMetal=.45;finishRough=.49;
+        }else if(trimStyle==${SHUTTER}.){
+          // Painted roller doors share the district palette, with a
+          // different horizon and sun offset on each service lane.
+          float phase=finishColor.r+finishColor.b;
+          float horizon=trimUV.y+.089*sin(trimUV.x*7.1+phase*8.);
+          float sun=length((trimUV-vec2(.17+phase*.53,.646))*vec2(1.76,1.));
+          vec3 paint=mix(finishColor,vec3(.82,.52,.18),1.-smoothstep(.196,.201,sun));
+          paint=mix(paint,vec3(.66,.605,.46),1.-smoothstep(.397,.403,horizon));
+          paint=mix(paint,vec3(.022,.112,.15),1.-smoothstep(.358,.366,horizon));
+          float corrugation=trimGap(trimFace.y/.089,.107);
+          float wear=texture2D(trimPlaster,trimFace.xy*.488).g;
+          finishColor=paint*(.37+.53*wear)*(.716+.284*corrugation)*(.53+.47*smoothstep(.05,.33,trimUV.y));
+          trimBump.y=.12*corrugation;
+          finishMetal=.28;finishRough=.57;
         }
         diffuseColor.rgb*=finishColor;
       `)
+      .replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(normal+mat3(viewMatrix)*trimBump);')
       .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=finishMetal;')
       .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=finishRough;')
       .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=trimStyle==4.?finishColor*1.6:trimLight;');
@@ -105,14 +155,14 @@ function finishes(maps){
 const temp=new T.Object3D(),color=new T.Color();
 function plan(b,build){
   const parts=[];
-  function piece(x,y,z,w,h,d,tint,style=STONE,heading=0,pitch=0,round=false){
+  function piece(x,y,z,w,h,d,tint,style=STONE,heading=0,pitch=0,round=false,roll=0){
     const part=parts[round?1:0]??={matrix:[],surface:[]};
     temp.position.set(x+b.x,y,z+b.z);
-    temp.rotation.set(pitch,heading,0,'YXZ');
+    temp.rotation.set(pitch,heading,roll,'YXZ');
     temp.scale.set(w,h,d);temp.updateMatrix();
     part.matrix.push(...temp.matrix.elements);
     color.setHex(tint);
-    part.surface.push(color.r,color.g,color.b,style+(round?10:0));
+    part.surface.push(color.r,color.g,color.b,style+(round?100:0));
   }
   build(b,piece);
   for(const part of parts){
@@ -156,13 +206,13 @@ function stream(scene,material,label,round){
 // Elevation space: x runs along the frontage, positive z is outwards. The
 // original awnings, signage, and balcony handrails occupy different depths on
 // the two sides. Keep risers outside the width of the advertising boards.
-function elevations(b,put,visit){
+function elevations(b,put,visit,back=false){
   for(const axis of [0,1]){
-    const side=axis?b.frontX:b.frontZ,half=(axis?b.w:b.d)*.5;
+    const side=(axis?b.frontX:b.frontZ)*(back?-1:1),half=(axis?b.w:b.d)*.5;
     const heading=axis?side*Math.PI/2:side===1?0:Math.PI;
-    function part(u,y,out,width,height,depth,c,finish,pitch=0){
+    function part(u,y,out,width,height,depth,c,finish,pitch=0,roll=0,turn=0){
       const a=(half+out)*side;
-      put(axis?a:side*u,y,axis?-side*u:a,width,height,depth,c,finish,heading,pitch);
+      put(axis?a:side*u,y,axis?-side*u:a,width,height,depth,c,finish,heading+turn,pitch,false,roll);
     }
     visit(part,axis?b.d:b.w,axis);
   }
@@ -291,6 +341,9 @@ function frontage(b,put){
   }
   elevations(b,put,(part,span,axis)=>{
     const t=h-4.83,mid=4.79+t/2;
+    podium(b,part,span,axis);
+    // The three landmarks have bespoke upper floors and no false shopfronts.
+    if(b.venue)return;
     if(h<29){
       part(0,h+.46,-.07,span-.18,.76,.32,stone);
       part(0,h+.865,-.07,span+.05,.12,.53,metal,ALLOY);
@@ -359,7 +412,10 @@ function frontage(b,put){
 
 function street(b,put){
   const {seed,stone,metal,h,residential}=b;
+  elevations(b,put,(part,span,axis)=>bays(b,part,span,axis,true),true);
   elevations(b,put,(part,span,axis)=>{
+    bays(b,part,span,axis,false);
+    if(b.venue)return;
     // Place the double door between the precast columns. Keep the jambs
     // shallower than the player's separation from the collision surface.
     const u=span/12,top=axis?3.39:3.12,reach=axis?1.93:1.71;
@@ -435,7 +491,8 @@ function towers(world){
     if((x===85.5&&z===-164.5)||(x===-39.5&&z===85.5))kind=2;
     if(x===85.5&&z===85.5)kind=3;
     const frontZ=streetSign(z),billboard=billboards.has(address(x,z+frontZ*(d*.5+.16)));
-    buildings.push({x,z,w,d,h,kind,seed,billboard,stone:pick(limestone,seed>>>4),glass:pick(azure,seed>>>8),
+    const venue=world.venues?.find(v=>v.x===x&&v.z===z)?.id;
+    buildings.push({x,z,w,d,h,kind,seed,venue,billboard,stone:pick(limestone,seed>>>4),glass:pick(azure,seed>>>8),
       metal:pick(mullions,seed>>>6),frontX:streetSign(x),frontZ,residential:main[7]===6,plans:[]});
   }
   return buildings;
@@ -457,7 +514,7 @@ export function architecture(scene,w,maps){
     const {x,z}=position;
     if(profile===previous&&(x-px)**2+(z-pz)**2<3.5**2)return;
     px=x;pz=z;previous=profile;
-    const range=profile==='fast'?[475,130,60]:profile==='ultra'?[760,236,124]:[610,175,84];
+    const range=profile==='fast'?[475,130,60]:profile==='ultra'?[760,236,105]:[610,175,84];
     for(let i=0;i<tiers.length;i++){
       const layer=tiers[i];
       let changed=false;

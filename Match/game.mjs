@@ -1,4 +1,4 @@
-import {city,clamp,fleet,rng,isBike,collisionHeight} from './public/city.mjs';
+import {city,clamp,fleet,rng,isBike,collisionHeight,inArena} from './public/city.mjs';
 import {ArenaBot} from './bots.mjs';
 import {points,HP,combatStep,equip,delivery,traceShot,abilities,applySlow,TERSLA_ACTIVE} from './public/sim.mjs';
 import {advanceComet,cometSplash,playerProximity,cancelReload,FRAG_CAP,REFILL_AMOUNT,REFILL_TICKS,castNames} from './public/sim.mjs';
@@ -24,14 +24,10 @@ export class Match{
     this.botSeed=seed;this.brains=new Map();
   }
   spawn(id,name,first){
-    let base=this.w.spawns,others=[...this.people.values()].filter(p=>p.id!==id&&!p.down);
-    // Keep a small party in reach even when they move away from the centre.
-    let anchor=others.find(p=>!this.bots.has(p.id));
-    if(anchor&&Math.hypot(anchor.x,anchor.z)>170){
-      let x=Math.round(anchor.x/125)*125,z=Math.round(anchor.z/125)*125;
-      base=base.map(([u,v])=>[x+u,z+v]).filter(([u,v])=>clear(this.w,u,v,1));
-      if(!base.length)base=this.w.spawns;
-    }
+    const base=this.w.spawns,others=[...this.people.values()].filter(p=>p.id!==id&&!p.down);
+    // Always respawn at the original crossing, even if a player reaches
+    // a distant corner of the perimeter road.
+    const anchor=others.find(p=>!this.bots.has(p.id));
     let best=-Infinity,a=base[0];
     for(let spot of base){
       let [x,z]=spot;
@@ -66,7 +62,7 @@ export class Match{
     c.driver=0;c.s=0;c.drift=0;c.lean=0;p.car=-1;p.vx=p.vz=0;this.changed.add(c.id);
     for(let r of [2,3.4,5])for(let s of [0,Math.PI,Math.PI/2,-Math.PI/2]){
       let x=c.x+Math.cos(c.a+s)*r,z=c.z+Math.sin(c.a+s)*r;
-      if(clear(this.w,x,z,.4)&&this.cars.every(v=>v.id===c.id||v.down||dist(v,{x,z})>2.8)){p.x=x;p.z=z;return}
+      if(inArena(x,z,.4)&&clear(this.w,x,z,.4)&&this.cars.every(v=>v.id===c.id||v.down||dist(v,{x,z})>2.8)){p.x=x;p.z=z;return}
     }
   }
   use(p){
@@ -504,7 +500,7 @@ export class Match{
       if((pressed&K.SPECIAL)&&p.tool===2&&p.floor&&p.car<0&&!p.cool){
         const x=p.x+Math.sin(p.a)*3,z=p.z-Math.cos(p.a)*3,side=Math.abs(Math.cos(p.a))>.707;
         let u=side?2:.17,v=side?.17:2;
-        if(clear(this.w,x,z,2,p.y,2.1)&&!this.cars.some(c=>!c.down&&dist(c,{x,z})<4.5)&&
+        if(inArena(x,z,u,v)&&clear(this.w,x,z,2,p.y,2.1)&&!this.cars.some(c=>!c.down&&dist(c,{x,z})<4.5)&&
            ![...this.people.values()].some(q=>dist(q,{x,z})<2.4)){
           this.w.covers.push({l:x-u,r:x+u,t:z-v,f:z+v,b:p.y,h:p.y+1.95,until:this.tick+480});
           p.cool=720;

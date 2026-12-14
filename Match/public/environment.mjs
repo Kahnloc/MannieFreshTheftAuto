@@ -37,6 +37,14 @@ export async function daylight(scene,renderer,w,mobile=false){
   const hdr=new RGBELoader(),loader=new T.TextureLoader();
   const envMap=hdr.loadAsync('art/env.hdr');
   const textures=mobile?'art/mobile/':'art/';
+  const interior={};
+  const finishes=Promise.all(['stone','marble','terrazzo','plaster','panel','timber'].map(async name=>{
+    await Promise.all(['','_n','_r'].map(async (suffix,i)=>{
+      const t=repeat(await loader.loadAsync(textures+name+suffix+'.jpg'));
+      if(!i)t.colorSpace=T.SRGBColorSpace;
+      interior[name+['','N','R'][i]]=t
+    }))
+  }));
   const [sky,env,asphalt,normals,paver,cement,facade,patch,branch,leaves,alpha,palmBark,shops,homes,paverN,cementN,facadeN,asphaltR,paverR,cementR,facadeR,...detail]=await Promise.all([
     mobile?envMap.then(t=>t.clone()):hdr.loadAsync('art/sky.hdr'),envMap,
     ...['asphalt','asphalt_n','paver','concrete','facade','patch','branch_diff','leaves_diff','leaves_alpha','palm_bark',
@@ -50,10 +58,11 @@ export async function daylight(scene,renderer,w,mobile=false){
     const d=t.image.data,limit=T.DataUtils.toHalfFloat(t===sky?27:9);
     for(let i=0;i<d.length;i++)if(d[i]>limit)d[i]=limit;
   }
+  await finishes;
   coast(scene,sky,cement);
-  scene.environment=env;scene.environmentIntensity=.77;
+  scene.environment=env;scene.environmentIntensity=.62;
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
-  return {asphalt,normals,paver,cement,facade,env,branch,leaves,alpha,patch,palmBark,shops,homes,
+  return {...interior,asphalt,normals,paver,cement,facade,env,branch,leaves,alpha,patch,palmBark,shops,homes,
     paverN,cementN,facadeN,asphaltR,paverR,cementR,facadeR,occ:visibility(w),alloy:detail.slice(0,3),weave:detail.slice(3,6),sand:detail.slice(6,9),lobbies:detail[9],brick:detail.slice(10,13),probe:detail[13],seconds:{value:0}}
 }
 
@@ -144,7 +153,7 @@ export function architecture(type,maps){
   const layer={
     9:[maps.sand[1],maps.sand[2],'.18',1.05],
     1:[maps.normals,maps.asphaltR,'.285',.78],
-    0:[maps.cementN,maps.cementR,'.25',.57],2:[maps.paverN,maps.paverR,'.32',.72],
+    0:[maps.plasterN,maps.plasterR,'.4',.52],2:[maps.paverN,maps.paverR,'.32',.72],
     5:[maps.brick[1],maps.brick[2],'.42',.19],6:[maps.facadeN,maps.facadeR,'.147',.34]
   }[type];
   if(layer){
@@ -167,12 +176,13 @@ export function architecture(type,maps){
       asphaltMap:{value:maps.asphalt},cladMap:{value:maps.facade},patchMap:{value:maps.patch},
       frontageMap:{value:type===5?maps.shops:maps.homes},occlusionMap:{value:maps.occ}});
     s.uniforms.shoreTime=maps.seconds;
+    if(type===0)s.uniforms.plasterMap={value:maps.plaster};
     if(type===5)Object.assign(s.uniforms,{lobbyMap:{value:maps.lobbies},masonryMap:{value:maps.brick[0]}});
     if(type===9)s.uniforms.beachMap={value:maps.sand[0]};
     if(wear)s.uniforms.wearMap={value:wear};
     s.fragmentShader=common+utils+(wear?roadHeader:'')+`
       uniform float shoreTime;
-      uniform sampler2D beachMap,lobbyMap,masonryMap;
+      uniform sampler2D plasterMap,beachMap,lobbyMap,masonryMap;
       uniform sampler2D urbanMap,concreteMap,tileMap,asphaltMap,cladMap,patchMap,frontageMap,occlusionMap;
       `+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
         vec2 face=vec2(abs(axis.x)>.5?wp.z:wp.x,wp.y);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {Match} from '../Match/game.mjs';
 import {host,gameWindow,launchHost} from '../Match/server.mjs';
-import {city,fleet,HALF_X,HALF_Z,isBike} from '../Match/public/city.mjs';
+import {city,fleet,HALF_X,HALF_Z,isBike,inArena} from '../Match/public/city.mjs';
 import {K,HP,SPRINT,motion,clear,gear,points,player,carSize,sceneRay,interactable} from '../Match/public/sim.mjs';
 
 const input=(k=0,a=0,p=0)=>({k,a,p});
@@ -16,7 +16,7 @@ test('a new practice launch keeps an existing match alive and finds a free port'
     assert.notEqual(old.port,fresh.port);assert.notEqual(old.room,fresh.room);
     for(const server of [old,fresh]){
       const page=await fetch(server.url);
-      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 10/)
+      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 11/)
     }
   }finally{fresh?.close();old.close()}
 });
@@ -149,7 +149,7 @@ test('live traffic, takeover, exclusive control, handling, destruction and repla
   run(60,()=>m.step(new Map()));
   assert(m.cars.filter(c=>c.auto&&c.s>0).length>155);
   for(let bike of [false,true]){
-    const c=m.cars.find(c=>c.auto&&c.s>3&&(isBike(c.t))===bike&&Math.abs(c.x)<600&&Math.abs(c.z)<800);
+    const c=m.cars.find(c=>c.auto&&c.s>3&&(isBike(c.t))===bike&&inArena(c.x,c.z,6));
     const old={x:c.x,z:c.z};
     Object.assign(p,{x:c.x+2,z:c.z,hp:HP,shield:0,down:0,last:0});
     Object.assign(other,{x:c.x-2,z:c.z});

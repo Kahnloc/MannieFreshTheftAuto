@@ -2,10 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Match} from '../Match/game.mjs';
-import {city} from '../Match/public/city.mjs';
+import {city,inArena} from '../Match/public/city.mjs';
 import {clear,REFILL_TICKS} from '../Match/public/sim.mjs';
 
-test('all 208 refill sites are reachable, separate from weapons, and shared by both maps',()=>{
+test('all 208 city refill sites are clear, separate from weapons, and shared by both maps',()=>{
   const w=city(),baked=JSON.parse(readFileSync(new URL('../Content/City/PortSol.json',import.meta.url)));
   assert.equal(w.refills.length,208);
   assert.deepEqual(w.refills,baked.refills);
@@ -17,6 +17,8 @@ test('all 208 refill sites are reachable, separate from weapons, and shared by b
 });
 function testRoom(){
   const m=new Match(718);m.cars=[];
+  // Isolate a playable pickup as index zero for the depletion and respawn tests.
+  m.w.refills=m.w.refills.filter(([x,z])=>inArena(x,z,2));
   const [x,z,y]=m.w.refills[0];
   const move=(p,n)=>Object.assign(p,{x,y,z,grenades:n});
   return {m,move,step:()=>m.step(new Map())}

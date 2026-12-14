@@ -1,6 +1,11 @@
+import {makeVenue} from './venues.mjs';
 // Port Sol. Metres, right handed. +x east, -z north. Render batches and gameplay
 // collision originate here. The Unreal bake uses exactly this generator.
 export const HALF_X=750, HALF_Z=1000, BLOCK=125;
+// Only competitors are confined to the central four blocks and perimeter
+// streets. Scenery and through traffic still use the entire 3 km² city.
+export const ARENA_HALF=BLOCK+15;
+export const inArena=(x,z,rx=0,rz=rx)=>Math.abs(x)<=ARENA_HALF-rx&&Math.abs(z)<=ARENA_HALF-rz;
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function district(x,z){
   if(z>660)return 'South Strand';
@@ -30,7 +35,7 @@ export const fleet=[
 export const collisionHeight=t=>t===11?1.25:fleet[t][7];
 export const isBike=t=>fleet[t][1]==='bike';
 export function city(render=false){
-  const boxes=[],solids=[],palms=[],signs=[],cars=[],items=[],spawns=[],pads=[],props=[],grid=new Map(),rand=rng(202608);
+  const venues=[],roomBoxes=new Set(),boxes=[],solids=[],palms=[],signs=[],cars=[],items=[],spawns=[],pads=[],props=[],grid=new Map(),rand=rng(202608);
   const decoration=rng(72),furniture=[],streetKeys=new Map(),refills=[];
   const prop=(key,x,z,angle=0,scale=1,y=.055)=>props.push([key,x,y,z,angle,scale]);
   const pick=a=>a[Math.floor(rand()*a.length)], cell=(x,z)=>Math.floor(x/25)+Math.floor(z/25)*200;
@@ -85,8 +90,26 @@ export function city(render=false){
     const trim=pick([white,'c8beaa','adbcbd','d68d72','e2d1c2','b8c5c6']);
     const glass=pick(['38647b','387383','3c5869','407e91','485868','496e7c']);
     const accent=pick([coral,aqua,gold,'2785a5','f18b93']);
-    wall(x,z,w,4.6,d,charcoal,5);
-    solid(x,z,w,d,h,4.6);
+    const venue=Math.abs(x)===39.5&&Math.abs(z)===39.5;
+    if(venue){
+      const room=makeVenue(x,z,w,d);
+      venues.push(room);
+      for(const part of room.parts){
+        const {x:u,z:v,w:l,d:r,h:top,b,type}=part;
+        solid(u,v,l,r,top,b);
+        if(render){
+          const color=({sofa:'295663',desk:'b2855b',feature:'846142',planter:'617355',screen:'645545',stack:'272734',bar:'593855',stage:'343146'})[type]||trim;
+          box(u,(top+b)/2,v,l,top-b,r,color);
+          roomBoxes.add(boxes.at(-1))
+        }
+      }
+      // Keep the podium / tower pair intact for the skyline detail pass.
+      box(x,4.5,z,w,.2,d,charcoal,5);
+      solid(x,z,w,d,h,4.4)
+    }else{
+      wall(x,z,w,4.6,d,charcoal,5);
+      solid(x,z,w,d,h,4.6)
+    }
     box(x,(h+4.6)/2,z,w-.12,h-4.6,d-.12,style===2?trim:glass,style===2?6:4);
     box(x,4.7,z,w+.8,.36,d+.8,trim);
     box(x,h,z,w+.4,.4,d+.4,trim);
@@ -112,6 +135,7 @@ export function city(render=false){
       }
       for(let side of [-1,1]){
         for(let s of [-1,1])box(x+side*(w*.5-.18),h/2,z+s*(d*.5-.18),.66,h,.66,style===1?charcoal:trim);
+        if(venue)continue;
         if(style===1){
           box(x+w*.21*side,h/2,z,.43,h,d+.41,trim);
           box(x,h/2,z+d*.21*side,w+.41,h,.43,trim)
@@ -125,7 +149,9 @@ export function city(render=false){
           box(x+side*(w*.5+.04),1.72,z+j*d/6,.23,3.45,.19,trim,7)
         }
       }
-      if(sign){
+      if(sign&&!venue){
+        // Reserve the three entrance names for accessible buildings downtown.
+        if(Math.abs(x)<200&&Math.abs(z)<200)sign=({'TIDELINE':'LOOP','RÍO CLUB':'FIERO','HELIOS':'OASIS'})[sign]||sign;
         signs.push([x,3.94,z+Math.sign(z%125-62.5*Math.sign(z))* (d/2+.16),Math.min(w*.69,14),1.15,
           z%125>62.5*Math.sign(z)?0:Math.PI,sign,accent]);
         const side=x%125>62.5*Math.sign(x)?1:-1;
@@ -255,7 +281,8 @@ export function city(render=false){
     spawns.push([x,z]);
   refills.push([5.1,11.8,0],[-5.1,-12,0],[28,5.6,0],[-28,-5.6,0],
     [-5.2,47,0],[5.2,-47,0],[5,88,0],[-5,-88,0]);
-  const world={boxes,solids,palms,props,signs,cars,items,refills,spawns,pads,covers:[],
+  for(const v of venues)items.push([v.x,v.z,.07,v.loot]);
+  const world={venues,roomBoxes,boxes,solids,palms,props,signs,cars,items,refills,spawns,pads,covers:[],
     furniture,streetKeys,knocked:new Map(),
     near(x,z,r=3){
       let list=near(x,z,r);
@@ -266,4 +293,3 @@ export function city(render=false){
   };
   return world
 }
-

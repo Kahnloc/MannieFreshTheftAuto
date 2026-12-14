@@ -159,13 +159,13 @@ test('evades an approaching driver but ignores a departing vehicle',()=>{
 
 test('navigates past a full city block to an initially occluded opponent',()=>{
   const m=sandbox(340);
-  const bot=place(m.add('Bot',true),10,38);
-  const opponent=place(m.add('Opponent'),68,38);
+  const bot=place(m.add('Bot',true),10,85);
+  const opponent=place(m.add('Opponent'),68,85);
   let firstContact=0,deviation=0,damage=0;
   run(m,60*18,events=>{
     if(events.some(e=>e.type==='fire'))firstContact||=m.tick;
     if(events.some(e=>e.type==='hit'&&e.id===opponent.id))damage++;
-    deviation=Math.max(deviation,Math.abs(bot.z-38));
+    deviation=Math.max(deviation,Math.abs(bot.z-85));
   });
   assert(deviation>10,'used an alley or surrounding street');
   assert(firstContact>2*60&&damage>0,'engaged after clearing the building');
@@ -273,4 +273,3 @@ if(process.argv.includes('--traffic')){
     checkPractice('tracking',3,true,count);
   });
 }
-

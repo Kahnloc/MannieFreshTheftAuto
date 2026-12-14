@@ -70,3 +70,13 @@ The four vehicle names identify styling references. These are independent game a
 Comet timing and splash references include [CL-40](https://www.thefinals.wiki/wiki/CL-40) and [Embark’s Season 10 patch notes](https://www.reachthefinals.com/patchnotes/10-00). The [Frag Grenade](https://www.thefinals.wiki/wiki/Frag_Grenade) informed the throw options and blast profile. Breakline gives each player three grenades per life, no cooldown and a 2.5-second timer from release. All implementation, visuals and sounds are independent.
 
 The single shared health pool and damage timing targets use a Medium baseline from the [Season 12 overview](https://www.thefinals.wiki/wiki/Builds) and [community time-to-kill comparisons](https://thefinalsloadout.com/ttk). The [official balance update](https://www.reachthefinals.com/patchnotes/12-00) provided movement context. Timing, falloff, ability cooldowns and vehicle dynamics are tuned for this game. This project is independent of the studios behind the reference games.
+
+## Sol Plaza ground floors and exterior materials
+
+The surface sets below are [Poly Haven CC0](https://polyhaven.com/license) assets. Tools/venue-textures.cjs prepares the diffuse, OpenGL normal and roughness maps at separate desktop and mobile resolutions. The game adds tints, physical texture scale, lighting and surface wear.
+
+- Rob Tuytel made [Large Sandstone Blocks](https://polyhaven.com/a/large_sandstone_blocks), [Marble 01](https://polyhaven.com/a/marble_01) and [White Plaster 02](https://polyhaven.com/a/white_plaster_02).
+- Dimitrios Savva made [Wooden Panels](https://polyhaven.com/a/wooden_panels) and [Wood Floor](https://polyhaven.com/a/wood_floor).
+- Amal Kumar made [Terrazzo Tiles](https://polyhaven.com/a/terrazzo_tiles).
+
+The venues, signs, paintings and layouts were created for Port Sol. [Embark's Monaco update](https://www.reachthefinals.com/patchnotes/12-00) informed the focus on alternate entrances, sightlines and interior cover.

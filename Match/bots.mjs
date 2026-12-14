@@ -1,7 +1,8 @@
 // Server-only brains. Bot actions go through the same input, motion, inventory
 // and damage paths as player actions. No per-frame steering data is replicated.
-import {BLOCK, HALF_X, HALF_Z, clamp, fleet, rng,isBike} from './public/city.mjs';
-import {K, HP, R, DT, COMET_GRAVITY, dist, eye, height, wrap, gear, carSize, interactable} from './public/sim.mjs';
+import {BLOCK, ARENA_HALF, inArena, clamp, fleet, rng,isBike} from './public/city.mjs';
+import {K, HP, R, DT, COMET_GRAVITY, dist, eye, height, wrap, gear, carSize, interactable, segment} from './public/sim.mjs';
+import {venueAt} from './public/venues.mjs';
 
 const roles = [
   {tool:0, spacing:12, favorites:[2,3,10,0],alternate:[3,2,6,0]},
@@ -19,6 +20,8 @@ const advance=(a,b,limit)=>a+clamp(b-a,-limit,limit);
 const bearing=(a,b,limit)=>wrap(a+clamp(wrap(b-a),-limit,limit));
 const bearingKeys=[K.W,K.W|K.D,K.D,K.S|K.D,K.S,K.S|K.A,K.A,K.W|K.A];
 const walk=(angle,view)=>bearingKeys[Math.round(wrap(angle-view)*4/Math.PI)&7];
+const inside=(m,p,margin=0)=>venueAt(m.w.venues,p.x,p.z,margin);
+const threshold=(door,depth)=>({x:door.x-door.nx*depth,z:door.z-door.nz*depth});
 
 // Footprints of obstacles near a planned route. A small margin compensates
 // for the eight-way movement keys. Omit elevated signs and step-height curbs.
@@ -51,19 +54,33 @@ function blocked(boxes,p,q,margin=R+.16,minHeight=1.53){
 }
 
 const directions=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+// If someone barricades a doorway, the neighboring window bays become
+// useful routes. Use the same vault and clearance checks as a player.
+function blockedEntrance(m,p,room){
+  return m.w.covers?.length&&room.doors.some(door=>dist(p,door)<11&&
+    blocked(m.w.covers,threshold(door,1),threshold(door,-1),R,.46));
+}
 // Bounded local A* is only used if a direct route is obstructed. Replan from
 // the next corner as traffic, temporary cover and the contact position change.
 function waypoint(m,p,goal){
   const d=dist(p,goal);
   if(d<1)return goal;
   const end=d>64?offset(p,yaw(p,goal),64):goal;
-  const boxes=footprints(m,p,dist(p,end)+20).filter(b=>!b.moving);
+  const indoors=inside(m,p,5)||inside(m,end,5);
+  // Street routes allow vaults. In the smaller rooms prefer a clear walking
+  // lane, even around seats, low tables and open window sills. A finer grid
+  // fits the gaps beside pillars and partitions. Keep the search bounded.
+  const bypass=indoors&&blockedEntrance(m,p,indoors)&&inside(m,p)!==inside(m,goal);
+  const step=indoors&&d<42 ? .65 : 2.5,minHeight=indoors&&!bypass ? .46 : 1.53;
+  const boxes=footprints(m,p,dist(p,end)+20).filter(b=>!b.moving&&b.h>=minHeight&&
+    !(p.y>=b.h-.01&&p.x+R>b.l&&p.x-R<b.r&&p.z+R>b.t&&p.z-R<b.f));
   // Standing right against a surface should not trap the first search edge.
-  const free=(from,to)=>!blocked(boxes,from,to,from===p?R-.01:R+.13);
+  const free=(from,to,local=boxes)=>!blocked(local,from,to,from===p?R-.01:R+.13,minHeight);
   if(free(p,end))return end;
   const start={point:p,ix:0,iz:0,g:0,score:dist(p,end)},open=[start],best=new Map([[0,0]]);
   let closest=start;
-  for(let expanded=0;open.length&&expanded<260;expanded++){
+  const budget=step<1?420:260;
+  for(let expanded=0;open.length&&expanded<budget;expanded++){
     let idx=0;
     for(let i=1;i<open.length;i++)if(open[i].score<open[idx].score)idx=i;
     const node=open[idx];
@@ -71,12 +88,16 @@ function waypoint(m,p,goal){
     if(node.g>best.get(node.ix*1024+node.iz))continue;
     if(dist(node.point,end)<dist(closest.point,end))closest=node;
     if(free(node.point,end)){closest=node;break}
+    // Each of the eight swept edges fits in this neighborhood. Don't test
+    // against every piece of furniture for each possible step down a block.
+    const r=step+R+.14,u=node.point.x,v=node.point.z;
+    const local=boxes.filter(b=>b.l<=u+r&&b.r>=u-r&&b.t<=v+r&&b.f>=v-r);
     for(const [x,z] of directions){
       const ix=node.ix+x,iz=node.iz+z,key=ix*1024+iz;
-      const g=node.g+(x&&z?Math.SQRT2:1)*2.5;
+      const g=node.g+(x&&z?Math.SQRT2:1)*step;
       if(g>85||g>=(best.get(key)??Infinity)-.001)continue;
-      const q={x:p.x+ix*2.5,z:p.z+iz*2.5};
-      if(Math.abs(q.x)>HALF_X-1||Math.abs(q.z)>HALF_Z-1||!free(node.point,q))continue;
+      const q={x:p.x+ix*step,z:p.z+iz*step};
+      if(!inArena(q.x,q.z,1)||!free(node.point,q,local))continue;
       best.set(key,g);open.push({point:q,ix,iz,g,score:g+1.18*dist(q,end),prev:node});
     }
   }
@@ -94,17 +115,36 @@ function visible(m,p,q){
   return hit.target===q||hit.car?.driver===q.id;
 }
 
-function nearbyShelter(p,enemy,boxes){
+function nearbyShelter(p,enemy,boxes,indoors){
   let best=Infinity,point;
+  const clearance=indoors ? .46 : 1.53;
+  const crouched=eye({duck:true,y:p.y})+.05;
   for(const b of boxes){
-    if(b.moving||b.h<1.06)continue;
+    if(b.moving||b.h<(indoors?crouched:1.06))continue;
     const x=clamp(p.x,b.l,b.r),z=clamp(p.z,b.t,b.f);
-    for(const pos of [{x:b.l-.95,z},{x:b.r+.95,z},{x,z:b.t-.95},{x,z:b.f+.95}]){
+    const positions=[{x:b.l-.95,z},{x:b.r+.95,z},{x,z:b.t-.95},{x,z:b.f+.95}];
+    // Offer the middle of a column's sheltered side as well as its nearest
+    // corner. The diagonal out of a doorway is often exposed.
+    if(indoors){
+      const u=(b.l+b.r)/2,v=(b.t+b.f)/2;
+      positions.push({x:b.l-.9,z:v},{x:b.r+.9,z:v},{x:u,z:b.t-.9},{x:u,z:b.f+.9})
+    }
+    for(const pos of positions){
       const distance=dist(p,pos);
       if(distance>=best||distance>11||dist(pos,enemy)<5)continue;
-      if(blocked(boxes,pos,pos,.53,.45)||!blocked([b],pos,enemy,-.1,1.06))continue;
-      if(blocked(boxes,p,pos,R-.01))continue;
-      best=distance;point=pos;
+      if(!inArena(pos.x,pos.z,.53)||blocked(boxes,pos,pos,.53,.45))continue;
+      // Low indoor cover only counts if it blocks a crouched eye line to
+      // the last observed opponent. The delta below spans one segment.
+      if(indoors){
+        const delta=[enemy.x-pos.x,enemy.y+.5-crouched,enemy.z-pos.z];
+        if(segment([pos.x,crouched,pos.z],delta,[b.l+.08,b.b||0,b.t+.08,b.r-.08,b.h,b.f-.08],1)===1)continue;
+      }else if(!blocked([b],pos,enemy,-.1,1.06))continue;
+      const obstacle=blocked(boxes,p,pos,R-.01,clearance);
+      // Allow a short detour around the object we will hide behind, never
+      // send the bot around the far side of a long wall to find cover.
+      if(obstacle&&(!indoors||obstacle!==b||Math.max(b.r-b.l,b.f-b.t)>5))continue;
+      const cost=distance+(obstacle?2:0)+(indoors&&b.h<1.5?1:0);
+      if(cost<best){best=cost;point=pos}
     }
   }
   return point;
@@ -176,6 +216,8 @@ export class ArenaBot{
     this.dodgeAt=0;this.dodgeUntil=0;this.checkDanger=0;this.reactAt=Infinity;
     this.lastSpot={x:p.x,z:p.z};this.nextSpot=m.tick+60;this.unstick=0;
     this.nextLoot=0;this.pickup=null;this.patrol=centre;this.patrolUntil=0;
+    this.visit=null;this.nextVisit=m.tick;
+    this.patrolIndex=(this.patrolIndex??this.id)+1;
     this.errorX=0;this.errorY=0;this.aimX=0;this.aimY=0;this.nextAim=0;
   }
   hurt(tick,owner){
@@ -202,6 +244,8 @@ export class ArenaBot{
       hint=offset(p,direction,clamp(Math.round(d/8)*8,4,noticeRange))
     }
     if(hint){
+      hint.x=clamp(hint.x,1-ARENA_HALF,ARENA_HALF-1);
+      hint.z=clamp(hint.z,1-ARENA_HALF,ARENA_HALF-1);
       this.search=hint;this.searchUntil=now+this.between(108,168);
       this.nextListen=now+this.between(46,75);this.nextPath=0;
     }
@@ -293,12 +337,60 @@ export class ArenaBot{
     let best=0;this.pickup=null;
     for(let i=0;i<m.w.items.length;i++){
       const [x,z,,gun]=m.w.items[i];
+      if(!inArena(x,z,R))continue;
       if(m.missing[i]||gun===p.gun||gun===p.second||Math.abs(x-p.x)>20)continue;
       const d=dist(p,{x,z});
       if(d>20)continue;
       const score=(value(gun)-value(p.gun))*6+.5-d;
       if(score>best){best=score;this.pickup={x,z,i}}
     }
+  }
+  choosePatrol(m,p){
+    const now=m.tick,room=inside(m,p);
+    const route=this.visit;
+    if(route){
+      // Always finish on the street, through a different door. Abandon
+      // stale routes if a fight carries us away or blocks the entrance.
+      if(now<this.patrolUntil&&route.stops.length&&dist(p,route.venue)<32){
+        route.entering=false;
+        this.patrol=route.stops.shift();
+        this.patrolUntil=now+620;this.nextPath=0;return;
+      }
+      this.visit=null;
+      this.nextVisit=now+420+(this.id%4)*60;
+    }
+    this.patrolIndex++;
+    // Stagger trips between rivals so that some still patrol the streets.
+    // Use doors and walkable lanes, never the position of a hidden player.
+    if(now>=this.nextVisit&&m.w.venues?.length){
+      const range=m.bots.size<=3?34:46;
+      let venue,entry,best=Infinity;
+      for(const v of m.w.venues){
+        if(room&&v!==room)continue;
+        let users=0;
+        for(const bot of m.brains.values())if(bot.visit?.venue===v)users++;
+        for(const door of v.doors){
+          const d=dist(p,door);
+          if(!room&&(d>range||d>18&&this.patrolIndex%3===0))continue;
+          const cost=d+users*14;
+          if(cost<best){venue=v;entry=door;best=cost}
+        }
+      }
+      if(venue){
+        const exits=venue.doors.filter(door=>door!==entry);
+        const exit=exits[this.patrolIndex%exits.length];
+        const lanes=venue.goals.filter(q=>dist(q,entry)>7&&dist(q,exit)>7);
+        const stop=lanes.length?lanes[this.patrolIndex%lanes.length]:venue;
+        const stops=[stop,threshold(exit,-3)];
+        if(!room)stops.unshift(threshold(entry,2.4));
+        this.patrol=stops.shift();this.patrolUntil=now+700;
+        this.visit={venue,stops,entering:!room};this.nextPath=0;return;
+      }
+    }
+    const [x,z]=m.w.spawns[this.between(0,m.w.spawns.length-1)];
+    this.patrol={x:Math.round(p.x/BLOCK)*BLOCK+x,z:Math.round(p.z/BLOCK)*BLOCK+z};
+    if(!inArena(this.patrol.x,this.patrol.z,1))this.patrol={x,z};
+    this.patrolUntil=now+310;
   }
   command(m,p){
     let k=0,a=p.a,tilt=p.p;
@@ -312,7 +404,8 @@ export class ArenaBot{
     if(this.search&&(now>=this.searchUntil||dist(p,this.search)<2))this.search=null;
     const d=known?dist(p,known):Infinity;
     const reacting=seen&&now>=this.reactAt;
-    if(!this.toss&&!seen)this.considerToss(m,p,known,d);
+    const room=inside(m,p);
+    if(!this.toss&&!seen&&known&&!room&&!inside(m,known))this.considerToss(m,p,known,d);
     if(this.toss){
       const {release,a:aim,p:pitch}=this.toss;
       if(now>=release)this.toss=null;
@@ -327,8 +420,8 @@ export class ArenaBot{
     // All other reloads keep the normal cover and timing behaviour.
     const ready=!p.load||(comet&&p.ammo>0);
     const retreat=p.hp<HP*.37||!ready||p.ammo===0;
-    const range=reach[p.gun],spacing=Math.min(this.style.spacing,range*.57);
-    const seekCover=seen&&retreat&&now>=this.scanForCover;
+    const range=reach[p.gun],spacing=Math.min(this.style.spacing,range*.57,room?9:Infinity);
+    const seekCover=seen&&retreat&&now>=this.scanForCover&&(!room||now>=this.shelterUntil);
     const nearby=seekCover||now>=this.nextMove?footprints(m,p,15):null;
     if(now>=this.switchSide){
       // Sometimes plant the feet before changing strafe direction.
@@ -337,10 +430,14 @@ export class ArenaBot{
     }
     if(seekCover){
       this.scanForCover=now+69;
-      const shelter=nearbyShelter(p,known,nearby);
-      if(shelter){this.shelter=shelter;this.shelterUntil=now+this.between(85,151);this.nextPath=0}
+      const shelter=nearbyShelter(p,known,nearby,room);
+      if(shelter){
+        this.shelter=shelter;
+        this.shelterUntil=now+Math.max(this.between(85,151),room?dist(p,shelter)*17+60:0);
+        this.nextPath=0
+      }
     }
-    if(seen&&d<6)this.shelterUntil=0;
+    if(seen&&d<(room?3.5:6))this.shelterUntil=0;
     const hiding=now<this.shelterUntil;
     if(!seen&&now>=this.nextLoot)this.loot(m,p);
     if(this.pickup&&m.missing[this.pickup.i])this.pickup=null;
@@ -348,24 +445,27 @@ export class ArenaBot{
       const pick=interactable(p,m.w,m.cars,m.missing);
       if(pick?.[0]==='grab'&&pick[1]===this.pickup.i){k|=K.USE;this.pickup=null;this.nextPath=0}
     }
-    if(now>=this.patrolUntil||dist(p,this.patrol)<2){
-      const [x,z]=m.w.spawns[this.between(0,m.w.spawns.length-1)];
-      this.patrol={x:Math.round(p.x/BLOCK)*BLOCK+x,z:Math.round(p.z/BLOCK)*BLOCK+z};
-      this.patrolUntil=now+310;
-    }
+    const entered=this.visit?.entering&&room===this.visit.venue&&inside(m,p,-1.1);
+    if(entered||now>=this.patrolUntil||dist(p,this.patrol)<(this.visit?1.35:2))this.choosePatrol(m,p);
     const fighting=seen&&d<=range&&!hiding;
+    const flank=this.visit?.entering&&seen&&d>22&&dist(p,this.patrol)<(m.bots.size<=3?12:32)&&!retreat;
     let moving=false,moveAngle=0,run=false;
-    if(fighting){
+    if(fighting&&!flank){
       const direction=yaw(p,known);
       const forward=d>spacing*1.35?.88:d<spacing*.65?-.87:0;
       moveAngle=direction+Math.atan2(this.side,forward);
       moving=now>=this.plantUntil;
     }else{
-      const goal=hiding?this.shelter:this.pickup||known||this.search||this.patrol;
-      if(now>=this.nextPath||!this.plan||this.plan!==p&&dist(p,this.plan)<.72&&dist(p,goal)>1.5){
-        this.plan=waypoint(m,p,goal);this.nextPath=now+this.between(27,46);
+      // A distant radar blip shouldn't drag everyone out of a room. Check
+      // nearby sounds, recent hits and indoor hints before finishing a lap.
+      const investigate=this.search&&(m.bots.size<=3||!this.visit||hurt||dist(p,this.search)<14||inside(m,this.search));
+      const goal=hiding?this.shelter:flank?this.patrol:this.pickup||known||(investigate?this.search:this.patrol);
+      if(now>=this.nextPath||!this.plan||this.plan!==p&&dist(p,this.plan)<.72&&dist(p,goal)>1.1){
+        this.plan=waypoint(m,p,goal);
+        this.nextPath=now+(room?this.between(35,43):this.between(27,46));
       }
-      if(dist(p,goal)>(hiding?.65:1.1)){
+      const arrival=hiding?(room ? .22 : .65):1.1;
+      if(dist(p,goal)>arrival){
         moveAngle=yaw(p,this.plan);moving=true;run=dist(p,this.plan)>4;
       }else if(hiding)k|=K.DUCK;
     }
@@ -388,14 +488,24 @@ export class ArenaBot{
     }
     const avoiding=now>=this.dodgeAt&&now<this.dodgeUntil;
     if(avoiding){moving=true;moveAngle=this.escape;run=true;k&=~K.DUCK}
+    if(moving&&!inArena(p.x,p.z,3)){
+      const future=offset(p,moveAngle,2.5);
+      if(!inArena(future.x,future.z,R)){
+        moveAngle=yaw(p,{x:0,z:0});
+        this.side*=-1;this.nextPath=0
+      }
+    }
     if(moving&&now>=this.nextMove){
       this.nextMove=now+7;
       const ahead=offset(p,moveAngle,1.75);
       const edge=blocked(nearby,p,ahead,R-.02,.46);
       if(edge&&p.floor){
-        if(edge.h-p.y<1.54)this.jumpUntil=now+15;
-        else if(fighting){this.side*=-1;this.switchSide=now+33}
-        else this.nextPath=0;
+        const vault=!room||blockedEntrance(m,p,room)&&room.bays.some(q=>dist(p,q)<3.5);
+        if(vault&&edge.h-p.y<1.54)this.jumpUntil=now+15;
+        else if(fighting&&!flank){
+          this.side*=-1;this.switchSide=now+33;
+          if(room)moveAngle=yaw(p,known)+this.side*Math.PI/2;
+        }else this.nextPath=0;
       }
     }
     if(now<this.jumpUntil)k|=K.JUMP;
@@ -452,7 +562,7 @@ export class ArenaBot{
       k|=walk(moveAngle,a);
       if(run&&!tracking){
         k|=K.RUN;
-        if(!p.slideLock&&Math.hypot(p.vx,p.vz)>5.9&&p.floor&&!hiding&&rand()<.004)k|=K.DUCK;
+        if(!room&&!p.slideLock&&Math.hypot(p.vx,p.vz)>5.9&&p.floor&&!hiding&&rand()<.004)k|=K.DUCK;
       }
     }
     if(ready&&!(k&K.USE)){
@@ -463,8 +573,9 @@ export class ArenaBot{
       }else if(!p.load&&!fighting&&p.ammo<gear[p.gun][2]*(comet?1:.53))k|=K.LOAD;
     }
     if(!p.cool&&now>=this.nextAbility&&p.floor&&(reacting||avoiding)){
-      const dodge=p.tool===0&&moving&&(avoiding||hurt||d<10);
-      const lift=p.tool===1&&(avoiding||fighting&&(hurt||d<15));
+      const dodge=p.tool===0&&moving&&(avoiding||hurt||d<10)&&
+        (!room||!blocked(nearby||footprints(m,p,5),p,offset(p,moveAngle,4),R,.46));
+      const lift=p.tool===1&&(avoiding||fighting&&(hurt||d<15))&&!inside(m,p,2);
       const cover=p.tool===2&&seen&&d>7&&retreat&&hurt;
       if(dodge||lift||cover){
         k|=K.SPECIAL;this.nextAbility=now+this.between(83,151);
@@ -473,4 +584,3 @@ export class ArenaBot{
     return {k,a,p:clamp(tilt,-1.45,1.45)};
   }
 }
-
