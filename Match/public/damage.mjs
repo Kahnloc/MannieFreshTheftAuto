@@ -7,6 +7,7 @@ import {fleet,clamp,rng,isBike} from './city.mjs';
 const panelVertex=`
 uniform vec3 boxSize;
 uniform vec4 panelDamage;
+uniform vec4 crushOffset;
 uniform float wreck;
 uniform vec4 contactMarks[6];
 varying vec3 shellPoint;
@@ -16,6 +17,10 @@ void buckle(inout vec3 p){
   vec3 q=p/boxSize;
   float end=q.z>0.?panelDamage.x:panelDamage.y;
   float door=q.x>0.?panelDamage.z:panelDamage.w;
+  float bias=q.z>0.?crushOffset.x:crushOffset.y;
+  float post=q.x>0.?crushOffset.z:crushOffset.w;
+  end*=clamp(1.+.85*bias*q.x-.28*abs(bias),.14,1.48);
+  door*=clamp(1.+1.12*post*q.z-.21*abs(post),.15,1.52);
   float nose=end*smoothstep(.46,1.,abs(q.z));
   float side=door*smoothstep(.51,.98,abs(q.x))*(1.-smoothstep(.54,.98,abs(q.z)));
   float wave=cos(7.2*p.y+3.9*p.x+2.8*p.z)+.34*sin(17.*p.x+7.*p.z);
@@ -107,7 +112,7 @@ const battered=`
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.016,.014,.013)*(.36+hot*1.37+grit*.49),wreck*.991);
   roughnessFactor=mix(roughnessFactor,.84,max(wreck,max(bruise,soot)));
   metalnessFactor=mix(metalnessFactor,.22,max(wreck,bruise));
-  totalEmissiveRadiance*=1.-max(wreck,smoothstep(.42,.83,fold));
+  totalEmissiveRadiance*=1.-max(wreck,smoothstep(.32,.57,fold));
 `;
 
 function damagedFinish(source,uniforms){
@@ -156,7 +161,8 @@ export function createWear(t,scars){
   const contactMarks=scars.marks;
   const uniforms={
     boxSize:{value:new T.Vector3(f[5]*.5,f[7],f[6]*.5)},
-    panelDamage:{value:new T.Vector4(0,0,0,0)},wreck:{value:0},contactMarks:{value:contactMarks}
+    panelDamage:{value:new T.Vector4(0,0,0,0)},crushOffset:{value:new T.Vector4(0,0,0,0)},
+    wreck:{value:0},contactMarks:{value:contactMarks}
   };
   const materials=new Map(),depth=damagedDepth(uniforms);
   function coat(mesh){
@@ -168,6 +174,7 @@ export function createWear(t,scars){
   function update(state){
     const v=uniforms.panelDamage.value;
     if(state.dmg)v.fromArray(state.dmg).multiplyScalar(.01);
+    if(state.buckle)uniforms.crushOffset.value.fromArray(state.buckle).multiplyScalar(.01);
     if(state.down)v.max(wreckShape);
     uniforms.wreck.value=state.down?1:0;
   }
@@ -261,7 +268,7 @@ export function motorEffects(o,t,index){
   draw.frustumCulled=false;draw.renderOrder=2;geo.instanceCount=0;o.add(draw);
   const random=rng(index+599),jitter=()=>random()-.5,f=fleet[t],scale=isBike(t)?.61:1;
   const source=new T.Vector3(),secondary=new T.Vector3();
-  let cursor=0,smokeTime=0,flameTime=0;
+  let cursor=0,smokeTime=0,flameTime=0,scrapeTime=0;
   function emit(kind,point,spread,speed,size,life){
     const p=pool[cursor];
     cursor=(cursor+1)%pool.length;
@@ -277,12 +284,18 @@ export function motorEffects(o,t,index){
   }
   function update(s,dt){
     const burning=s.down?s.down>300:s.burn>0;
-    const smoking=s.down||s.hp<=f[8]*.5;
+    const smoking=s.down||s.hp<=f[8]*.5||s.engine>=55;
     const wreck=s.down&&burning;
     const strength=wreck?Math.min(1,(s.down-300)/115):0;
     smokeTime-=dt;flameTime-=dt;
+    scrapeTime-=dt;
+    if(Math.abs(s.tip)>9&&!s.down&&Math.hypot(s.s,s.drift)>4&&scrapeTime<=0){
+      secondary.set(s.x,.075,s.z);
+      for(let i=0;i<4;i++)emit(2,secondary,.23,3.8,.085+random()*.06,.18+random()*.13);
+      scrapeTime=.06
+    }
     if(smoking){
-      source.set(0,f[7]*(t===5?.55:t===3?.856:.64),-f[6]*(t===3?-.31:isBike(t)?.063:.32));
+      source.set(0,f[7]*(t===5?.55:t===3?.856:.64),-f[6]*(t===3||t===10?-.31:isBike(t)?.063:.32));
       o.localToWorld(source);
       if(smokeTime<=0){
         emit(0,source,scale*.58,2.53+strength,scale*((burning?1.6:.96)+strength*1.25),1.67+strength*.83);

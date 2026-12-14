@@ -2,6 +2,9 @@ import * as T from './lib/three.js';
 import {GLTFLoader} from './lib/GLTFLoader.js';
 import {signs,trafficLights} from './streets.mjs';
 import {rollVehicle,vehicleImpact,releaseVehicle} from './motors.mjs';
+import {bikePose,chassis} from './vehicle-dynamics.mjs';
+import {facing,recovery} from './crashes.mjs';
+import {tyreTracks} from './drive-feedback.mjs';
 import {actionEffects} from './effects.mjs';
 import {blaster,piece,propSizes,fit,detailFinish} from './objects.mjs';
 import {feel,reloadCycle,arcGuide} from './handling.mjs';
@@ -59,6 +62,7 @@ export async function renderCity(canvas,w,mobile=false){
   models.mobile=mobile;
   const updateArchitecture=skyline(scene,w,maps),expose=optics(renderer),beach=strand(scene,w,maps);
   const indoor=interiors(scene,w,maps,mobile,hemi);
+  const tracks=tyreTracks(scene,mobile);
   const garden=plaza(scene,w,maps,painted),shops=terrace(scene,w,maps,painted);
   let profile=mobile?'fast':'high';
   if(mobile)sun.shadow.mapSize.set(768,768);
@@ -110,7 +114,7 @@ export async function renderCity(canvas,w,mobile=false){
     let grad=c.createRadialGradient(u/2,v/2,0,u/2,v/2,u/2);grad.addColorStop(0,'#01030aff');grad.addColorStop(.45,'#01030ae9');grad.addColorStop(1,'#03071200');c.fillStyle=grad;c.fillRect(0,0,u,v)
   },128,128),transparent:true,opacity:.82,depthWrite:false});
   function blob(o,u,v){
-    const sh=new T.Mesh(plane,blobMat);sh.rotation.x=-Math.PI/2;sh.scale.set(u,v,1);sh.position.y=.058;o.add(sh)
+    const sh=new T.Mesh(plane,blobMat);sh.rotation.x=-Math.PI/2;sh.scale.set(u,v,1);sh.position.y=.058;o.add(sh);return sh
   }
   const tireShadows=new T.InstancedMesh(plane,blobMat,512);
   tireShadows.frustumCulled=false;
@@ -191,17 +195,18 @@ export async function renderCity(canvas,w,mobile=false){
     pad.position.set(x,y+.14,z);scene.add(pad)
   }
   const runners=new Map(),covers=[];
+  const airShadow=blobMat.clone();airShadow.opacity=.21;
   const layer=document.getElementById('opponents');
   function actor(p){
     const lookId=p.lookId??(p.id-1)%avatars.length;
     const body=readyBodies[lookId]||outfit(lookId);
     readyBodies[lookId]=null;
     const root=new T.Group();body.rotation.y=Math.PI;
-    root.add(body);blob(root,1.35,1.12);scene.add(root);root.position.set(p.x,p.y,p.z);
+    root.add(body);const shadow=blob(root,1.35,1.12);scene.add(root);root.position.set(p.x,p.y,p.z);
     const label=document.createElement('div');label.className='enemy';label.textContent=p.name;
     label.appendChild(document.createElement('i'));layer.appendChild(label);
     const grenade=orb(painted);grenade.visible=false;root.add(grenade);
-    const data={root,body,grenade,recoil:0,gun:null,last:-1,label,hurt:0,down:0,side:1,pulse:0};
+    const data={root,body,shadow,grenade,recoil:0,gun:null,last:-1,label,hurt:0,down:0,side:1,pulse:0,dust:0};
     runners.set(p.id,data);return data
   }
   let kick=0,swap=0,shake=0,land=0,wasFloor=true,headY=EYE,bob=0,ads=0,roll=0,tilt=0,nextPuff=0;
@@ -214,6 +219,7 @@ export async function renderCity(canvas,w,mobile=false){
       if(e.id===self)impulse=1
     }
     if(e.type==='hit'){
+      if(e.cause&&e.id===self&&e.cause!=='slide')shake=Math.max(shake,Math.min(.56,.13+e.n*.005));
       const r=runners.get(e.id),src=runners.get(e.owner);
       if(r){
         if(e.electric&&(e.id!==self||third))fx.electricBurst(r.root.position);
@@ -268,22 +274,36 @@ export async function renderCity(canvas,w,mobile=false){
       let dir=new V(...look(a,aim));
       const nod=(p.floor&&!car&&!p.slide?Math.sin(bob*2)*Math.min(speed,8)*.004:0)*(1-ads);
       let head=new V(p.x,p.y+headY-land+nod,p.z);
-      if(car)head.y=1.5;
-      const view=car||third||p.down;
+      const roadSpeed=car?Math.hypot(car.s,car.drift):0;
+      const pace=clamp(roadSpeed/42,0,1);
+      const motorcycle=car&&isBike(car.t);
+      if(car)head.y=(motorcycle?1.26:1.04+fleet[car.t][7]*.18)+.22*pace+(car.lift||0)*.52;
+      const tumble=p.tumble,rise=recovery(tumble);
+      if(tumble){
+        head.y=p.y+T.MathUtils.lerp(.58+.4*(tumble.clearance??1),headY,rise);
+        dir.set(...look(a,T.MathUtils.lerp(clamp(aim,-.42,.18),aim,rise)));
+      }
+      const view=car||third||p.down||tumble;
       cam.position.copy(head);
       if(view){
-        let offset=dir.clone().multiplyScalar(car?-7.2:-3.3+ads*1.42);
-        offset.add(new V(Math.cos(a),0,Math.sin(a)).multiplyScalar(car?0:.62));offset.y+=car?1.55:.37;
+        const boom=car?(motorcycle?4.95:4.72+fleet[car.t][6]*.47)+pace*1.16:0;
+        let offset=dir.clone().multiplyScalar(car?-boom:tumble?-4.22:-3.3+ads*1.42);
+        offset.add(new V(Math.cos(a),0,Math.sin(a)).multiplyScalar(car?0:tumble?1.02:.62));
+        offset.y+=car?(motorcycle?1.03:1.23)-.13*pace:tumble?1.09:.37;
+        if(rise){
+          const end=third?dir.clone().multiplyScalar(-3.3).add(new V(.62*Math.cos(a),.37,.62*Math.sin(a))):new V();
+          offset.lerp(end,rise)
+        }
         let distance=offset.length();offset.normalize();
         let limit=sceneRay(w,head.toArray(),offset.toArray(),distance);
         cam.position.addScaledVector(offset,Math.max(.04,limit-.16));cam.position.y=Math.max(.32,cam.position.y);
       }
       cam.position.y+=(Math.random()-.5)*shake*.26;
-      let reach=35;
+      let reach=tumble?1.1+33.9*rise:35;
       cam.lookAt(head.clone().addScaledVector(dir,reach));
-      roll+=((car?car.lean*.042:p.slide?.064:-Math.sin(bob)*Math.min(speed,7)*.0018)-roll)*Math.min(1,dt*12);
+      roll+=((car?clamp(car.lean*(motorcycle?.038:.014),-.073,.073):p.slide?.064:-Math.sin(bob)*Math.min(speed,7)*.0018)-roll)*Math.min(1,dt*10);
       cam.rotateZ(roll);cam.rotateX(shake*(Math.random()-.5)*.026);
-      const targetFov=car?72+Math.abs(car.s)*.21:74+clamp((speed-5)*2,0,8)-ads*style.zoom;
+      const targetFov=car?67+14*pace+2*(car.slip||0):74+clamp((speed-5)*2,0,8)-ads*style.zoom;
       const wide=mobile?Math.min(1.36,Math.max(1,1.05/cam.aspect)):1;
       cam.fov+=(targetFov*wide-cam.fov)*Math.min(1,dt*16);
       arms.visible=!view&&!(p.gun===8&&p.ads>.8&&!p.preparing);
@@ -308,7 +328,7 @@ export async function renderCity(canvas,w,mobile=false){
       cam.updateProjectionMatrix();cam.updateMatrixWorld();
       const previewPoint=drawGuide(p,w,states,people,cam,time,third);
       let shift='';
-      if(third&&!car&&!p.down){
+      if(third&&!car&&!p.down&&!tumble){
         const pt=(previewPoint?new V(...previewPoint):aimPoint(w,p,people,states,dir)).project(cam);
         if(pt.z<1&&pt.z>-1)shift=Math.round(pt.x*innerWidth*.5)+'px '+Math.round(-pt.y*innerHeight*.5)+'px'
       }
@@ -327,23 +347,29 @@ export async function renderCity(canvas,w,mobile=false){
         }
         r.down=q.down?r.down+dt:0;
         const biking=ride&&isBike(ride.t)&&!ride.down;
-        r.root.visible=r.down<1.52&&(!own||!!view)&&(!ride||biking);
+        r.root.visible=r.down<1.52&&(!own||!!view&&(third||rise<.84))&&(!ride||biking);
         r.hurt=Math.max(0,r.hurt-dt*3.4);
         r.recoil*=Math.exp(-dt*18);
         if(!r.root.visible)continue;
-        const target=biking?new V(ride.x,.018,ride.z):new V(q.x,q.y,q.z);
+        const saddle=biking?bikePose(ride):null;
+        const target=biking?new V(ride.x+Math.sin(ride.a)*saddle.offset,.018+saddle.height,ride.z-Math.cos(ride.a)*saddle.offset):new V(q.x,q.y,q.z);
         r.root.position.copy(target);
         r.root.scale.setScalar(biking?1:PLAYER_SCALE);
-        r.root.rotation.y=-(ride?ride.a:q.a);
+        r.root.rotation.y=-(ride?ride.a:facing(q));
+        r.shadow.position.y=.058-(q.tumble?q.y/PLAYER_SCALE:0);
+        r.shadow.material=q.tumble&&!q.floor?airShadow:blobMat;
+        if(q.tumble?.phase==='slide'&&time>=r.dust&&Math.hypot(q.vx,q.vz)>3&&target.distanceToSquared(cam.position)<1600){
+          r.dust=time+.087;fx.vehicle(new V(q.x,q.y+.13,q.z),true)
+        }
         if(q.slow>0&&!q.down&&time>=r.pulse&&r.root.position.distanceToSquared(cam.position)<35*35){
           r.pulse=time+(q.slowPct===50?.31:.51);fx.electricBurst(r.root.position)
         }
         if(r.last!==q.gun){
           if(r.gun)r.root.remove(r.gun);r.last=q.gun;r.gun=gunTemplates[q.gun].clone();r.root.add(r.gun)
         }
-        r.gun.visible=!q.down&&!ride&&!q.preparing;
+        r.gun.visible=!q.down&&!ride&&!q.preparing&&!q.tumble;
         r.grenade.visible=!!q.preparing&&!q.down&&!ride;
-        r.body.rotation.set(0,Math.PI,biking?ride.lean*.39:0,'YXZ');
+        r.body.rotation.set(saddle?.pitch||0,Math.PI,biking?ride.lean*.39:0,'YXZ');
         if(biking){
           pose(r.body,{ride:true,sxv:ride.t===11,ducati:ride.t===12});electrify(r.body,q.tersla>0,time);continue
         }
@@ -383,9 +409,12 @@ export async function renderCity(canvas,w,mobile=false){
         let body=o.children[0];
         // Set all three angles together. A cloned 180-degree yaw may also
         // be encoded as 180 degrees of pitch and roll.
-        body.rotation.set(.034*s.braking,Math.PI,s.lean*(isBike(s.t)?.39:-.043),'YXZ');
+        const saddle=isBike(s.t)?bikePose(s):null;
+        body.rotation.set(saddle?.pitch??s.pitch??.034*s.braking,Math.PI,s.lean*(isBike(s.t)?.39:-.043),'YXZ');
+        body.position.y=saddle?.height??(s.heave||0);body.position.z=-(saddle?.offset||0);
         const near=o.position.distanceTo(cam.position);
         rollVehicle(o,s,dt,near,models,i);
+        if(live&&near<86)tracks(s,i,time);
         if(near<39&&o.userData.gear){
           for(const {hub} of o.userData.gear.wheels){
             if(contacts>=tireShadows.instanceMatrix.count)break;
@@ -400,7 +429,10 @@ export async function renderCity(canvas,w,mobile=false){
           o.userData.rider.visible=!s.down&&!!s.auto&&!s.driver;
           o.userData.rider.rotation.set(0,Math.PI,s.lean*.39,'YXZ');
         }
-        if(puff&&!s.down&&Math.abs(s.drift)>2.6)fx.vehicle(new V(s.x,.14,s.z),true)
+        if(puff&&!s.down&&near<60&&(s.slip>.56||Math.abs(s.drift)>3.4)){
+          const rear=chassis[s.t].base*.5;
+          fx.vehicle(new V(s.x-Math.sin(s.a)*rear,.14,s.z+Math.cos(s.a)*rear),true)
+        }
       }
     }
     tireShadows.count=contacts;tireShadows.instanceMatrix.needsUpdate=true;

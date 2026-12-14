@@ -1,4 +1,5 @@
-import {city,district,fleet,clamp} from './city.mjs';
+import {city,district,fleet,clamp,isBike} from './city.mjs';
+import {motorSound} from './drive-feedback.mjs';
 import {venueAt} from './venues.mjs';
 import {DT,K,HP,SPRING_COOLDOWN,TERSLA_ACTIVE,TERSLA_COOLDOWN,abilities,gear,makeCar,interactable,motion,wrap,cone,aimStep,combatStep,delivery,fireMode,eye} from './sim.mjs';
 import {renderCity} from './scene.mjs';
@@ -20,9 +21,9 @@ const mobile=matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad|iPod/
 let touch=mobile;
 if(mobile){document.body.classList.add('mobile');$('quality').value='fast'}
 let engine,socket,self=0,yaw=0,pitch=0,seq=0,queue=[],mask=0,pulses=0,ready=false;
-let time=0,hit=0,damage=0,message=0,banner='',invite='',ac,master,noise,hum,rev;
+let time=0,hit=0,damage=0,message=0,banner='',invite='',ac,master,noise,motor,manualLook=0;
 let running=false,paused=false,feed=[],last=performance.now(),debt=0,rank=0,wasCar=-1;
-let viewTick=0,modern=false,targetKey='',total=0,impact='',incoming=null;
+let viewTick=0,modern=false,analog=false,targetKey='',total=0,impact='',incoming=null;
 let net=new MotionBuffer(),presented=null;
 const predicted=new Map();
 let springSeq=-1,refill=0,electricSeq=-1,tagged=0,renewed=0;
@@ -115,7 +116,7 @@ function audio(){
   master.connect(limiter);limiter.connect(ac.destination);noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
   const buf=noise.getChannelData(0);
   for(let i=0;i<buf.length;i++)buf[i]=2*Math.random()-1;
-  hum=ac.createOscillator();hum.type='triangle';rev=ac.createGain();rev.gain.value=0;hum.connect(rev);rev.connect(master);hum.start()
+  motor=motorSound(ac,master,noise)
 }
 $('volume').oninput=()=>{if(master)master.gain.value=Number($('volume').value)};
 function play(note,volume,duration,end,buzz=false,output=master,delay=0){
@@ -205,6 +206,11 @@ function powerUp(e){
 }
 function effect(e){
   const p=game.me;
+  if(e.type==='eject'&&e.id===self){
+    play(1980,.21,.76,180,true);
+    if(!e.bike)play(7320,.42,.31,2950,true);
+    return
+  }
   if(e.type==='throw'||e.type==='bounce'){
     const d=Math.hypot(p.x-e.o[0],p.z-e.o[2]),v=.23/(1+(d/12)**2);
     if(e.type==='throw'){
@@ -242,7 +248,13 @@ function effect(e){
     }
   }
   if(e.type==='hit'&&e.id===self){
-    damage=time+.54;play(88,.29,.17,40);
+    if(e.cause==='slide'){
+      damage=Math.max(damage,time+.18);play(1050,.09,.21,290,true)
+    }else{
+      damage=time+.54;play(88,.29,.17,40);
+      if(e.cause==='cabin')announce('CRASH   /   −'+e.n+' HP',1.05);
+      if(e.cause==='landing')play(320,.29,.25,72,true)
+    }
     const source=game.people.find(q=>q.id===e.owner);
     incoming=source&&source!==p?Math.atan2(source.x-p.x,p.z-source.z):null
   }
@@ -279,7 +291,7 @@ function predict(p,c,live=false){
   const shot=combatStep(p,c.k,pressed);
   // Replaying pending input reconstructs state only. Fresh input can start
   // sound and animation immediately, even before the echo from a LAN host.
-  if(!live||p.car>=0)return;
+  if(!live||p.car>=0||p.tumble)return;
   if(gun===6&&gun===p.gun&&loading&&p.ammo>ammo){
     play(1870,.12,.092,284,true);play(540,.12,.071,203,false,master,.034)
   }
@@ -332,7 +344,7 @@ function state(s){
   net.record(s,game.vehicles,performance.now());
   if(first){yaw=p.a;pitch=p.p;resetFeedback();feed=[]}
   game.tick=s.tick;modern=Number.isSafeInteger(p.fired);
-  if(p.down||p.car>=0)clearCrouch();
+  if(p.down||p.car>=0||p.tumble)clearCrouch();
   if(wasCar!==p.car&&p.car>=0){yaw=game.vehicles[p.car].a;pitch=-.15}
   wasCar=p.car;
   game.me=p;
@@ -399,7 +411,7 @@ $('entry').onsubmit=e=>{
   socket.onopen=()=>socket.send(JSON.stringify({type:'join',version:1,sync:2,room:$('room').value.trim(),name:$('handle').value,tool:Number($('tool').value),lookId}));
   socket.onmessage=e=>{
     const v=JSON.parse(e.data);
-    if(v.type==='hello'){self=v.id;invite=v.invite||(location.hostname!=='127.0.0.1'?location.href:'')}
+    if(v.type==='hello'){self=v.id;analog=!!v.steering;invite=v.invite||(location.hostname!=='127.0.0.1'?location.href:'')}
     else state(v)
   };
   socket.onclose=e=>{
@@ -408,7 +420,7 @@ $('entry').onsubmit=e=>{
     running=false;paused=false;pad.show(false);document.exitPointerLock?.();game.me=null;game.people=[];queue=[];mask=pulses=seq=0;wasCar=-1;
     $('lobby').hidden=false;$('hud').hidden=true;$('pause').hidden=true;$('go').disabled=false;
     $('status').textContent=e.reason||'Match closed. Rejoin with the latest host link.';
-    if(rev)rev.gain.value=0;
+    motor?.(null);
     document.querySelectorAll('.room').forEach(o=>o.hidden=false)
   }
 };
@@ -560,8 +572,8 @@ function hud(){
       rounds.children[i].style.setProperty('--fill',100*fill+'%')
     }
   }
-  $('ammo').textContent=car?Math.round(Math.abs(car.s)*3.6):p.load?'↻':p.ammo;
-  $('clip').textContent=car?'km/h':p.load?(p.load/60).toFixed(1)+' s':' / '+g[2];
+  $('ammo').textContent=car?Math.round(Math.hypot(car.s,car.drift)*3.6):p.load?'↻':p.ammo;
+  $('clip').textContent=car?'km/h · '+(car.gear<0?'R':'D'+(car.gear||1)):p.load?(p.load/60).toFixed(1)+' s':' / '+g[2];
   const meter=$('charge');
   const electric=$('electric'),active=p.tersla>0&&!p.down,slow=p.slow>0&&!p.down;
   const timer=t=>(Math.ceil(t/6)/10).toFixed(1)+' s';
@@ -573,15 +585,22 @@ function hud(){
     buff.classList.toggle('renewed',time<renewed)
   }
   if(slow)debuff.textContent='SLOWED   '+p.slowPct+'%   /   '+timer(p.slow);
-  meter.hidden=(kind!==3&&kind!==4)||!!car;
-  if(!meter.hidden){
+  meter.hidden=!car&&kind!==3&&kind!==4;
+  if(car){
+    meter.className='tach';
+    meter.firstChild.style.transform='scaleX('+clamp(car.rpm||.13,0,1)+')';
+    meter.firstChild.style.background=car.rpm>.87?'#ff764c':'#d4ff44';
+    meter.firstChild.style.transformOrigin='left'
+  }else if(!meter.hidden){
+    meter.firstChild.style.background='';meter.firstChild.style.transformOrigin='';
     meter.firstChild.style.transform='scaleX('+clamp(active?p.tersla/TERSLA_ACTIVE:1-p.cool/(kind===4?TERSLA_COOLDOWN:SPRING_COOLDOWN),0,1)+')';
     meter.className=active?'energized':p.cool?'cooling':time<refill?'charged':'';
     meter.classList.toggle('spring',kind===3);
     meter.classList.toggle('banked',kind===3&&p.springBank>0)
   }
   const status=active?'ACTIVE':p.cool?timer(p.cool):kind===3&&p.springBank?'READY +1 STORED':'READY';
-  $('reserve').textContent=car?(car.burn>0?'FIRE  '+timer(car.burn)+'   ·   E  EXIT NOW':('BODY '+Math.ceil(car.hp)+'   •   SPACE  DRIFT   •   E  EXIT')):'F  '+abilities[kind].toUpperCase()+'  '+status+'   ·   Q  '+(p.second>=0?gear[p.second][0]:'—');
+  const driving=car&&(touch?'':isBike(car.t)?'  •  SHIFT  WHEELIE  •  E  EXIT':'  •  SPACE  DRIFT  •  E  EXIT');
+  $('reserve').textContent=car?(car.burn>0?'FIRE  '+timer(car.burn)+'   ·   E  EXIT NOW':('BODY '+Math.ceil(car.hp)+driving)):'F  '+abilities[kind].toUpperCase()+'  '+status+'   ·   Q  '+(p.second>=0?gear[p.second][0]:'—');
   $('prompt').hidden=(!target&&!aimingFrag)||!!p.down||!!car;
   if(aimingFrag)$('prompt').textContent='RELEASE G   ·   RMB SHORT   ·   Q CANCEL';
   else if(target){
@@ -594,7 +613,18 @@ function hud(){
     if(aimingFrag)$('prompt').textContent='RELEASE TO THROW';
     else if(target)$('prompt').textContent=$('prompt').textContent.replace(/^E\s+\/\s+/,'').split('  ·  ')[0];
   }
-  $('reticle').hidden=!!car||!!p.down;
+  if(p.tumble){
+    const t=p.tumble;
+    $('class').textContent=t.phase==='air'?'EJECTED':t.phase==='slide'?'SLIDING':'GETTING UP';
+    $('ammo').textContent=Math.round(Math.hypot(p.vx,p.vz)*3.6);
+    $('clip').textContent='km/h';
+    $('reserve').textContent=t.loss?'CRASH   /   −'+t.loss+' HP':'IMPACT';
+    $('ballistics').hidden=frags.hidden=meter.hidden=rounds.hidden=true
+  }else if(car&&!car.burn&&(car.engine>=45||car.frontWear>=45||car.rearWear>=45)){
+    const issue=car.engine>=45?'ENGINE DAMAGE':car.frontWear>=45?'FRONT AXLE':'REAR AXLE';
+    $('reserve').textContent='BODY '+car.hp+'   ·   '+issue
+  }
+  $('reticle').hidden=!!car||!!p.down||!!p.tumble;
   $('reticle').classList.toggle('projectile',!!g[11]||aimingFrag);
   $('reticle').classList.toggle('scatter',p.gun===3&&!aimingFrag);
   $('reticle').classList.toggle('precise',[4,8,9].includes(p.gun)&&!aimingFrag);
@@ -619,7 +649,7 @@ function hud(){
   }
   $('toast').textContent=time<message?banner:'';
   $('ko').hidden=!p.down;if(p.down)$('ko').textContent='RESPAWN   /   '+(p.down/60).toFixed(1);
-  if(rev){rev.gain.setTargetAtTime(car?.16:0,ac.currentTime,.07);hum.frequency.setTargetAtTime(car?58+Math.abs(car.s)*4.1:60,ac.currentTime,.06)}
+  motor?.(car);
   minimap(p)
 }
 function update(){
@@ -628,21 +658,31 @@ function update(){
   const padKeys=touch&&!paused?pad.read():0;
   if(crouchToggle&&((padKeys|mask)&K.RUN))cancelToggle();
   const buttons=mask|pulses|padKeys;
-  if(p.car>=0&&!(buttons&K.AIM)){
+  if(p.car>=0&&(buttons&K.AIM))manualLook=time+.32;
+  if(p.car>=0&&time>=manualLook){
     const c=game.vehicles[p.car];
-    yaw=wrap(yaw+wrap(c.a-yaw)*.125);pitch+=(-.136-pitch)*.1
+    // Look down the travel vector through a slide, then follow the
+    // driver's steering out of it. A small dead zone lets the view settle.
+    const pace=clamp(Math.abs(c.s)/35,0,1);
+    const slip=c.s>1?Math.atan2(c.drift,c.s):0;
+    const lead=clamp((c.yawRate||0)*.089,-.16,.16);
+    const goal=c.a+clamp(slip*.48,-.55,.55)+lead;
+    yaw=wrap(yaw+wrap(goal-yaw)*(.115+pace*.041));
+    pitch+=(-.125+.037*pace-pitch)*.09
   }
   const cancel=p.preparing&&(buttons&(K.USE|K.SWAP));
   // Ignore the rest of this physical hold after cancelling. Repeats are
   // suppressed by keydown, so another throw needs a new press.
   if(cancel)mask&=~(K.GRENADE|K.USE|K.SWAP);
   const cmd={seq:++seq,k:paused||cancel?K.CANCEL:buttons,a:yaw,p:pitch};pulses=0;
+  if(touch&&modern&&analog&&p.car>=0&&!paused)cmd.steer=pad.steering();
   const {x,y,z}=p;
   pendingInput(queue,cmd);predict(p,cmd,true);
   net.moved(p,x,y,z);
   // The previous protocol ignores five-element frames entirely.
   const wire=[cmd.seq,cmd.k,cmd.a,cmd.p];
   if(modern)wire.push(viewTick);
+  if(cmd.steer!==undefined)wire.push(cmd.steer);
   socket.send(JSON.stringify(wire));
 }
 function frame(now){

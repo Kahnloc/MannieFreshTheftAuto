@@ -2,9 +2,21 @@
 
 An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
 
-## Playtest 11
+## Playtest 13
 
-Start a fresh match and look for **PLAYTEST 11** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.
+Start a fresh match and look for **PLAYTEST 13** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.
+
+### Crashes and rider ejection
+
+At the first Sol Plaza spawn, the Aprilia is on the left and the Ducati on the right. In the game, hit a parked car squarely at 90–115 km/h and compare that with a shallow scrape at the same speed. A sudden change of velocity can throw a rider. The camera follows the tumble, landing, slide and recovery. Each hard contact and the distance slid can cost health. Press **E** or tap **Drive** by a fallen motorcycle to get back on.
+
+In a car, hard impacts can hurt you in the seat. Extreme frontal stops can send you through the windshield. A bent front axle can pull the steering toward the damaged corner. Engine damage reduces power and can produce smoke even while the body has plenty of durability left. See [the crash study and measurements](DRIVING.md#crash-response-in-playtest-13) for details.
+
+### Driving and motorcycles
+
+All thirteen vehicles have individual steering, braking, gearing and tyre behaviour. A small thumb movement steers gently on mobile. The gauge below the speed readout shows revs and changes colour near the next shift. Use **Space** to break rear grip and release it to let the tyres catch. On bikes, hold **Shift + W** or the mobile **Lift** button to raise the front wheel. Ease off before turning. The camera follows the slide and the engine note drops during upshifts.
+
+See [the handling study and vehicle measurements](DRIVING.md) for the reference material, previous and current sprint times, stopping distances and repeatable tests.
 
 ### Sol Plaza interiors
 
@@ -39,7 +51,7 @@ The browser adds new stone, plaster, wood and tile surfaces, planted balconies, 
 
 ### Vehicle impacts and explosions
 
-- A fresh car takes **three direct hits** from Comet or Sunburst to destroy. A fresh motorcycle takes **two**. Both launchers count toward the same total. Splash and crashes keep their previous damage, so a damaged vehicle can go down earlier. Start a new host to get these rules.
+- A fresh car takes **three direct hits** from Comet or Sunburst to destroy. A fresh motorcycle takes **two**. Both launchers count toward the same total. Splash and crashes can reduce the number of hits a damaged vehicle survives.
 - Comet has a short amber flash and a curved smoke trail. Sunburst has a longer flame and a denser wake. Wrecks throw sparks through the expanding fireball, then burn and cast flickering light on the road.
 
 - Parked and occupied vehicles can slide, turn and push one another through a pileup. A corner hit can spin a car. Traffic brakes and tries to return to its lane. The previous damage cap still applies.
@@ -150,7 +162,7 @@ Touch devices default to **Touch** and Performance graphics. For the widest fiel
 
 - Drag anywhere on the left half to walk or strafe. Push farther forward to sprint. The right half turns the camera. Each thumb keeps its role if it crosses the middle.
 - Hold the large crosshair to fire and drag it to keep aiming. Tap **ADS** to toggle zoom. **Skill** activates the selected ability. Hold **Frag** to preview, release to throw, or tap **Cancel**.
-- Use **Take** or **Drive** near a pickup or vehicle. Steer with the left thumb, hold **Gas** to accelerate, **Brake** to stop or reverse and **Drift** for the handbrake.
+- Use **Take** or **Drive** near a pickup or vehicle. Steer with the left thumb, hold **Gas** to accelerate, **Brake** to stop or reverse and **Drift** for the handbrake. On motorcycles hold **Lift** for a wheelie.
 - Hold the chart for the scoreboard. The camera icon switches view. The pause icon opens settings, including swipe sensitivity and mild aim assist. Assist reduces swipe speed near a visible opponent by up to 18% normally or 24% while fully zoomed. It never turns the camera on its own.
 - Mobile uses smaller textures and simplified traffic. Regenerate its texture variants with `node Tools/phone-textures.cjs` using Sharp. `node Tests/touch-client.cjs` checks Chrome and WebKit locally. Add `--internet` only to opt into a temporary public test.
 
@@ -163,7 +175,7 @@ To play in a window, turn off **Fullscreen shortcut protection** under **Control
 | Input | Action |
 | --- | --- |
 | WASD, mouse | Move or drive, look |
-| Either Shift | Clear toggled crouch immediately. Hold while moving forward to sprint. |
+| Either Shift | Clear toggled crouch immediately. Hold while moving forward to sprint. On a bike, hold with W for a wheelie. |
 | Ctrl or Z (hold) / C (toggle) | Crouch. Either mode starts a slide at sprint speed. Z is the windowed browser shortcut. |
 | Space | Jump, vault low obstacles, handbrake |
 | Left mouse, right mouse | Fire, aim or free look while driving |
@@ -179,7 +191,7 @@ The match continues during the menu. Blue map markers represent vehicles, red ma
 
 ## What to test
 
-The visible city covers 1,500 × 2,000 metres. All match spawns stay in Sol Plaza. The three central venues have playable ground floors. The full city data includes 325 weapon pickups, 208 grenade refills and 335 vehicle slots across thirteen models. Only locations inside the central perimeter are playable. The 187 traffic vehicles follow crossing lanes with alternating priority. The other 148 start parked. Take over moving traffic with E. Occupied player vehicles cannot be stolen. Crashes use relative impact speed and vehicle mass. Direct hits and blasts can damage the front, rear and both sides. Damage reduces acceleration, traction and steering. At 10% durability or lower, a surviving vehicle burns for up to eight seconds. Press E to escape. A wreck is replaced after twelve seconds. Driving uses a kinematic arcade model with speed-dependent steering, lateral slip, braking, bike lean and impact response. Traffic follows fixed streets and wraps at the bounds. Dents, cracked glass and wheel damage approximate the four replicated panel values. This is not a soft-body simulation. There are no pedestrians or building destruction.
+The visible city covers 1,500 × 2,000 metres. All match spawns stay in Sol Plaza. The three central venues have playable ground floors. The full city data includes 325 weapon pickups, 208 grenade refills and 335 vehicle slots across thirteen models. Only locations inside the central perimeter are playable. The 187 traffic vehicles follow crossing lanes with alternating priority. The other 148 start parked. Take over moving traffic with E. Occupied player vehicles cannot be stolen. Crashes use relative impact speed and vehicle mass. Direct hits and blasts can damage the front, rear and both sides. Damage reduces acceleration, traction and steering. At 10% durability or lower, a surviving vehicle burns for up to eight seconds. Press E to escape. A wreck is replaced after twelve seconds. Driving uses separate front and rear tyre forces, load transfer, automatic shifting, speed-dependent steering and surface grip. Traffic slows for moving queues and red lights. Traffic follows fixed streets and wraps at the bounds. Dents, cracked glass and wheel damage approximate the four replicated panel values. This is not a soft-body simulation. There are no pedestrians or building destruction.
 
 All players have 250 HP, a 6.6 m/s sprint, the same movement and the same initial weapons. No class-specific stats. Dash gives a brief directional burst, Launch adds height, and Barricade creates cover for eight seconds when space allows. First shot or vehicle entry ends the two-second spawn shield. Healing starts after nine seconds without damage. Eliminations trigger a roughly three-second respawn. Play continues indefinitely. There is a 16-human connection limit, with optional bots, intended for small friend groups. That limit is not a measured capacity guarantee.
 

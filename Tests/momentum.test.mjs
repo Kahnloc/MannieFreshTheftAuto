@@ -53,6 +53,11 @@ test('traffic slides sideways, then steers back onto its original route',()=>{
   const gap=Math.abs(c.x-2.65);
   assert(gap>1&&Math.abs(c.a)>.05);
   run(m,280);
+  // The new stopping model brings the displaced cab back into its lane
+  // and waits at the red signal. Northbound traffic gets green at 9 s.
+  assert(Math.abs(c.x-2.65)<gap*.36&&Math.abs(c.a)<.18);
+  assert.equal(c.s,0);
+  run(m,308);
   assert(Math.abs(c.x-2.65)<gap*.36&&c.s>0&&Math.abs(c.a)<.18)
 });
 

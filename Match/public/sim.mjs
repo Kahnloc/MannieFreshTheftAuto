@@ -1,3 +1,5 @@
+import {dynamics,bikePose} from './vehicle-dynamics.mjs';
+import {invMass,invInertia,tumbleStep} from './crashes.mjs';
 import {PLAYER_SCALE,STAND,CROUCH,SLIDE,advancePose,playerRay} from './hit-rig.mjs';
 export {playerRay,playerProximity} from './hit-rig.mjs';
 import {fleet,HALF_X,HALF_Z,ARENA_HALF,inArena,clamp,isBike,collisionHeight} from './city.mjs';
@@ -37,21 +39,21 @@ export function points(gun,t,crit=false){
 }
 export function makeCar([x,z,a,t,auto=0],id){return {
   id,x,z,a,t,auto,s:0,drift:0,hp:fleet[t][8],driver:0,down:0,lean:0,braking:0,crash:0,
-  dmg:[0,0,0,0],burn:0,spin:0,skid:0
+  dmg:[0,0,0,0],buckle:null,burn:0,spin:0,skid:0,tip:0,engine:0,frontWear:0,rearWear:0
 }}
 // Panel order is front, rear, left, right. The server sends four integer
 // percentages, plus the remaining ticks of any fire or wreck.
 export function damageStage(c){
   if(c.down)return 3;
   if(c.burn)return 2;
-  return c.hp<=fleet[c.t][8]*.5?1:0
+  return c.hp<=fleet[c.t][8]*.5||c.engine>=55?1:0
 }
 export function motorPower(c){
   const wear=clamp((.7-c.hp/fleet[c.t][8])/.7,0,1);
-  return 1-wear*(.43+.17*(c.dmg?.[0]||0)/100)
+  return (1-wear*(.43+.17*(c.dmg?.[0]||0)/100))*(1-.0042*(c.engine||0))
 }
 export function player(id,name,x,z,a){return {
-  id,name,x,z,a,p:0,y:0,vx:0,vy:0,vz:0,hp:HP,car:-1,
+  id,name,x,z,a,p:0,y:0,vx:0,vy:0,vz:0,hp:HP,car:-1,tumble:null,
   gun:1,ammo:gear[1][2],second:0,spare:gear[0][2],load:0,cd:0,spareCd:0,
   loadSpan:0,shell:0,shellSpan:0,
   grenades:FRAG_CAP,preparing:false,underhand:false,
@@ -185,7 +187,7 @@ export function combatStep(p,k,pressed,resolveShot,onThrow){
   if(p.down){p.preparing=p.underhand=false;return false}
   p.cd=p.cd>0?p.cd-1:0;
   p.spareCd=Math.max(0,p.spareCd-1);
-  if(p.car>=0){resetHandling(p);return false}
+  if(p.car>=0||p.tumble){resetHandling(p);return false}
   if(k&K.CANCEL){p.preparing=p.underhand=false;p.trigger=p.burst=0;return false}
   if(pressed&K.SWAP&&p.second>=0&&!(pressed&K.USE)){
     equip(p,p.second);
@@ -220,7 +222,7 @@ export function combatStep(p,k,pressed,resolveShot,onThrow){
   return true
 }
 export function look(a,p){return [Math.sin(a)*Math.cos(p),Math.sin(p),-Math.cos(a)*Math.cos(p)]}
-export const height=p=>p.slide?SLIDE:p.duck?CROUCH:STAND;
+export const height=p=>p.tumble?(p.floor?.72:1.56):p.slide?SLIDE:p.duck?CROUCH:STAND;
 export const eye=p=>p.y+(p.slide?.99*PLAYER_SCALE:p.duck?1.09*PLAYER_SCALE:EYE);
 export const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 export const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -251,9 +253,10 @@ export function sceneRay(world,o,d,max){
   }
   return limit
 }
+const shellHeight=c=>Math.abs(c.tip)>10?.59:collisionHeight(c.t);
 export function carSize(c){
   const m=fleet[c.t],s=Math.abs(Math.sin(c.a)),q=Math.abs(Math.cos(c.a));
-  return [(q*m[5]+s*m[6])*.5,collisionHeight(c.t),(q*m[6]+s*m[5])*.5]
+  return [(q*m[5]+s*m[6])*.5,shellHeight(c),(q*m[6]+s*m[5])*.5]
 }
 export function canDriveHere(c){
   const [rx,,rz]=carSize(c);
@@ -261,7 +264,7 @@ export function canDriveHere(c){
 }
 export function carRay(c,o,d,max){
   const m=fleet[c.t],s=Math.sin(c.a),q=Math.cos(c.a),x=o[0]-c.x,z=o[2]-c.z;
-  return segment([x*q+z*s,o[1],z*q-x*s],[d[0]*q+d[2]*s,d[1],d[2]*q-d[0]*s],[-m[5]/2,0,-m[6]/2,m[5]/2,collisionHeight(c.t),m[6]/2],max)
+  return segment([x*q+z*s,o[1],z*q-x*s],[d[0]*q+d[2]*s,d[1],d[2]*q-d[0]*s],[-m[5]/2,0,-m[6]/2,m[5]/2,shellHeight(c),m[6]/2],max)
 }
 // Shared between the authority and the aiming guide. Optional rewind data
 // is only supplied by the server for instant shots.
@@ -311,10 +314,15 @@ export function carSurface(c,o){
   const scale=Math.max(1,Math.abs(side),Math.abs(front));
   return {zone,o:[c.x+x/scale,clamp(o?.[1]??.65,0,collisionHeight(c.t)),c.z+z/scale]}
 }
-export function impactPoint(c,nx,nz){
+export function impactPoint(c,nx,nz,arm){
   const m=fleet[c.t],q=Math.cos(c.a),s=Math.sin(c.a);
-  const side=q*nx+s*nz,front=s*nx-q*nz,k=.5/Math.max(Math.abs(side),Math.abs(front));
-  return [c.x+k*(q*side*m[5]+s*front*m[6]),collisionHeight(c.t)*.42,c.z+k*(s*side*m[5]-q*front*m[6])]
+  const side=q*nx+s*nz,front=s*nx-q*nz,w=m[5]/2,l=m[6]/2;
+  // The impulse arm is the signed distance along the contact tangent.
+  // Project that patch onto the struck face, just inside its corners.
+  let x=Math.sign(side)*w,z=Math.sign(front)*l;
+  if(Math.abs(front)>=Math.abs(side))x=clamp((z*side-(arm||0))/front,-.97*w,.97*w);
+  else z=clamp(((arm||0)+x*front)/side,-.97*l,.97*l);
+  return [c.x+q*x+s*z,shellHeight(c)*.42,c.z+s*x-q*z]
 }
 // Test the four separating axes of two horizontal rectangles, using the
 // crossed face for a new impact and the least overlap for a sustained one.
@@ -367,9 +375,6 @@ function obstruction(c,x,z,w,cars,q,s){
     if(hit)return hit
   }
 }
-// Mass and moment of inertia are independent of the vehicle's health.
-const masses=[1490,2240,1690,1550,2520,2760,1130,265,240,1350,1440,205,267];
-const invInertia=fleet.map((g,i)=>12/(masses[i]*(g[5]**2+g[6]**2)));
 export function deflect(c,x,z,spin=0){
   const q=Math.cos(c.a),s=Math.sin(c.a);
   c.s+=x*s-z*q;c.drift+=x*q+z*s;
@@ -391,6 +396,7 @@ function rotateSlide(c){
 export function coastCar(c,w,cars){
   const prev=c.a;
   rotateSlide(c);
+  if(c.tip&&Math.abs(c.tip)<18)c.tip+=Math.sign(c.tip);
   const drag=(n,rate)=>Math.sign(n)*Math.max(0,Math.abs(n)-rate*DT);
   c.s=drag(c.s,c.auto?9.6:7.7);
   c.drift=drag(c.drift,11.8)*.989;
@@ -439,7 +445,7 @@ export function advanceCar(c,w,cars,prev=c.a,controlled=!!c.driver){
           return {...contact,speed,breakaway:true,dx:vx,dz:vz}
         }
         c.a=prev;c.crash=speed;
-        const invA=1/masses[c.t],invB=other?1/masses[other.t]:0;
+        const invA=invMass[c.t],invB=other?invMass[other.t]:0;
         const ia=invInertia[c.t],ib=other?invInertia[other.t]:0;
         // Low restitution for sheet metal. A tangential scrape keeps most
         // of the incoming travel and bleeds energy through tyre friction.
@@ -449,31 +455,27 @@ export function advanceCar(c,w,cars,prev=c.a,controlled=!!c.driver){
         const grip=clamp(slide*.12/(invA+invB),-impulse*.16,impulse*.16);
         const ix=nx*impulse+tx*grip,iz=nz*impulse+tz*grip;
         deflect(c,-ix*invA,-iz*invA,-arm*impulse*ia);
-        return {...contact,speed,transfer:impulse*invB,dx:ix*invB,dz:iz*invB,spin:bArm*impulse*ib}
+        return {...contact,speed,vx,vz,otherX:vx-rx,otherZ:vz-rz,delta:impulse*invA,
+          transfer:impulse*invB,dx:ix*invB,dz:iz*invB,spin:bArm*impulse*ib}
       }
     }
     c.x=x;c.z=z
   }
 }
-function drive(p,c,k,w,cars){
-  const spec=fleet[c.t],throttle=!!(k&1)-!!(k&2),steer=!!(k&8)-!!(k&4),brake=!!(k&32);
-  const speed=Math.abs(c.s),power=motorPower(c);
-  const steering=1-(1-power)*.27-((c.dmg?.[2]||0)+(c.dmg?.[3]||0))*.00065;
-  const traction=(c.skid?.032:brake?.055:.18)*steering;
+function drive(p,c,k,w,cars,steer){
   const prev=c.a;
   rotateSlide(c);
-  c.crash=0;c.braking+=((brake||throttle*c.s<0?1:throttle?-.36:0)-c.braking)*.12;
-  c.s+=throttle*DT*(throttle*c.s<0?29:spec[3]*power)*(brake?.45:1);
-  c.s*=brake?.974:throttle?.999:.983;
-  if(power<1&&c.s>spec[2]*(.35+.65*power))c.s*=.987;
-  c.s=clamp(c.s,-13,spec[2]);
-  c.lean+=(steer*clamp(speed*.12,0,1)-c.lean)*.15;
-  const delta=spec[4]*steering*c.lean*DT*Math.sign(c.s)*(brake?1.52:1)/(1+speed*.023);
-  c.a=wrap(c.a+delta);
-  c.drift=(c.drift-delta*c.s)*(1-traction);
+  c.crash=0;
+  const turn=steer??(!!(k&K.D)-!!(k&K.A));
+  dynamics(c,!!(k&K.W)-!!(k&K.S),turn,!!(k&K.JUMP),!!(k&K.RUN),motorPower(c),DT);
   const impact=advanceCar(c,w,cars,prev,true);
+  if(impact&&!impact.breakaway)c.yawRate*=.24;
   const q=Math.cos(c.a),s=Math.sin(c.a);
   p.rideYaw=c.a;p.lean=c.lean;
+  if(isBike(c.t)){
+    const seat=bikePose(c);
+    p.ridePitch=seat.pitch;p.rideHeight=seat.height;p.rideOffset=seat.offset
+  }
   p.x=c.x;p.z=c.z;p.y=0;p.vx=s*c.s+q*c.drift;p.vz=-q*c.s+s*c.drift;p.vy=0;
   return impact
 }
@@ -481,7 +483,7 @@ function drive(p,c,k,w,cars){
 // refreshed effect keeps the existing speed, and never touches gravity.
 function setSlow(p,percent){
   if(p.slowPct===percent)return;
-  if(p.car<0){
+  if(p.car<0&&!p.tumble){
     const scale=(100-percent)/(100-(p.slowPct||0));
     p.vx*=scale;p.vz*=scale
   }
@@ -518,7 +520,7 @@ function springboard(p,speed,pace){
   else p.cool=SPRING_COOLDOWN;
   p.slide=p.queued=p.grace=0;p.landSlide=false
 }
-export function motion(p,input,w,cars,onSpring,onTersla){
+export function motion(p,input,w,cars,onSpring,onTersla,onInjury){
   const {k,a,p:tilt}=input,pressed=k&~p.last;
   // A host timeout stops actions without inventing a key release. Otherwise
   // resuming the same held input could start another slide or tap action.
@@ -529,10 +531,16 @@ export function motion(p,input,w,cars,onSpring,onTersla){
   p.a=a;p.p=tilt;
   if(p.down)return;
   if(p.tersla&&!--p.tersla){p.terslaKills=0;p.terslaRefreshed=false}
+  if(p.tumble){
+    if(p.cool)p.cool--;
+    finishSlowTick(p);
+    tumbleStep(p,w,cars,carSize,DT,onInjury);
+    return
+  }
   if(p.car>=0){
     if((p.tool===3||p.tool===4)&&p.cool)p.cool--;
     finishSlowTick(p);
-    return drive(p,cars[p.car],k,w,cars)
+    return drive(p,cars[p.car],k,w,cars,input.steer)
   }
   const pace=1-(p.slowPct||0)/100;
   const dx=!!(k&8)-!!(k&4),dz=!!(k&1)-!!(k&2),speed=Math.hypot(p.vx,p.vz);
@@ -643,6 +651,7 @@ export function motion(p,input,w,cars,onSpring,onTersla){
   finishSlowTick(p)
 }
 export function interactable(p,w,cars,unavailable){
+  if(p.tumble)return;
   if(p.car>=0)return ['exit',p.car];
   let best=5.3,found=null;
   for(let c of cars)if(!c.down&&!c.driver){

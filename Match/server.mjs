@@ -35,7 +35,7 @@ function remotePose(p){
     preparing,tersla,slow,slowPct,rideYaw,lean}=p;
   return {id,name,lookId,x,y,z,a,p:p.p,vx,vy,vz,hp,car,gun,down,shield,kills,deaths,
     duck,floor,slide,gait,stance,air,landing,climb,load,loadSpan,shell,shellSpan,
-    preparing,tersla,slow,slowPct,rideYaw,lean}
+    preparing,tersla,slow,slowPct,rideYaw,lean,tumble:p.tumble}
 }
 export function browserSnapshot(game,viewer,recover=false){
   const frame=game.snapshot(recover,viewer);
@@ -104,15 +104,16 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
         state.smooth=msg.sync===2;
         state.id=game.add(name,false,msg.tool,msg.lookId).id;clients.set(sock,state);
         if(clients.size===1)for(let i=0;i<bots;i++)game.add(['Nova','Jett','Milo','Zia','Rush','Alba','Len','Iris'][i]+' [AI]',true);
-        sock.send(JSON.stringify({type:'hello',id:state.id,invite:online?access.link:req.socket.remoteAddress==='127.0.0.1'?invite:'',bots}));
+        sock.send(JSON.stringify({type:'hello',id:state.id,steering:true,invite:online?access.link:req.socket.remoteAddress==='127.0.0.1'?invite:'',bots}));
         sock.send(JSON.stringify(game.snapshot(true)));return
       }
-      if(!Array.isArray(msg)||(msg.length!==4&&msg.length!==5)||!msg.every(Number.isFinite))return;
-      let [seq,k,a,p,viewTick]=msg;
+      if(!Array.isArray(msg)||msg.length<4||msg.length>6||!msg.every(Number.isFinite))return;
+      let [seq,k,a,p,viewTick,steer]=msg;
+      if(steer!==undefined&&(!state.smooth||Math.abs(steer)>1))return;
       if(viewTick!==undefined&&(!Number.isSafeInteger(viewTick)||viewTick<0||viewTick>game.tick))return;
       if(!Number.isSafeInteger(seq)||seq<=state.seq||!Number.isInteger(k)||k<0||k>32767)return;
       state.last=performance.now();state.seq=seq;
-      enqueueInput(state.q,{seq,k,a:a%(2*Math.PI),p:clamp(p,-1.48,1.48),viewTick})
+      enqueueInput(state.q,{seq,k,a:a%(2*Math.PI),p:clamp(p,-1.48,1.48),viewTick,steer})
     });
     const reset=setInterval(()=>{rate=0},1000);sock.once('close',()=>clearInterval(reset));
   });
@@ -129,7 +130,7 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
         if(now-c.last>30000){s.terminate();continue}
         let next=c.q.shift();
         if(next)c.held=next;
-        if(c.held)commands.set(c.id,now-c.last>260?{...c.held,k:K.CANCEL,stale:true}:c.held)
+        if(c.held)commands.set(c.id,now-c.last>260?{...c.held,k:K.CANCEL,steer:0,stale:true}:c.held)
       }
       game.step(commands);
       if(game.tick%3===0){

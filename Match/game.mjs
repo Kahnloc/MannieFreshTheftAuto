@@ -1,12 +1,13 @@
+import {chassis,resetDrive} from './public/vehicle-dynamics.mjs';
 import {city,clamp,fleet,rng,isBike,collisionHeight,inArena} from './public/city.mjs';
 import {ArenaBot} from './bots.mjs';
 import {points,HP,combatStep,equip,delivery,traceShot,abilities,applySlow,TERSLA_ACTIVE} from './public/sim.mjs';
 import {advanceComet,cometSplash,playerProximity,cancelReload,FRAG_CAP,REFILL_AMOUNT,REFILL_TICKS,castNames} from './public/sim.mjs';
 import {throwFrag,advanceFrags} from './public/frags.mjs';
-import {carSurface,impactPoint,motorPower,advanceCar,coastCar,deflect,wrap} from './public/sim.mjs';
+import {carSize,carSurface,impactPoint,motorPower,advanceCar,coastCar,deflect,wrap} from './public/sim.mjs';
 import {DT,K,player,makeCar,look,eye,dist,sceneRay,carRay,clear,motion,gear,interactable,cone} from './public/sim.mjs';
+import {MIN_IMPACT_SPEED,PILEUP_TICKS,invMass,crashLoad,applyCrush,occupantLoad,eject,tipBike,tumbleStep} from './public/crashes.mjs';
 const at=(o,d,t)=>o.map((n,i)=>n+d[i]*t);
-const MIN_IMPACT_SPEED=10, MAX_IMPACT_FRACTION=.15, PILEUP_TICKS=45;
 const IGNITION_FRACTION=.10, FIRE_TICKS=8*60;
 const REWIND=15; // bounded 250 ms total, including the render buffer
 function electricHit(p,strong,event){
@@ -59,7 +60,8 @@ export class Match{
   }
   release(p){
     let c=this.cars[p.car];
-    c.driver=0;c.s=0;c.drift=0;c.lean=0;p.car=-1;p.vx=p.vz=0;this.changed.add(c.id);
+    resetDrive(c);
+    c.driver=0;c.s=0;c.drift=0;p.car=-1;p.vx=p.vz=0;this.changed.add(c.id);
     for(let r of [2,3.4,5])for(let s of [0,Math.PI,Math.PI/2,-Math.PI/2]){
       let x=c.x+Math.cos(c.a+s)*r,z=c.z+Math.sin(c.a+s)*r;
       if(inArena(x,z,.4)&&clear(this.w,x,z,.4)&&this.cars.every(v=>v.id===c.id||v.down||dist(v,{x,z})>2.8)){p.x=x;p.z=z;return}
@@ -73,7 +75,7 @@ export class Match{
     p.slide=0;cancelReload(p);p.burst=0;p.duck=false;p.preparing=p.underhand=false;
     if(op==='drive'){
       p.spring=p.landSlide=false;
-      let c=this.cars[id];c.auto=0;c.driver=p.id;p.car=id;p.shield=0;p.y=0;p.x=c.x;p.z=c.z;
+      let c=this.cars[id];c.auto=0;c.tip=0;c.driver=p.id;p.car=id;p.shield=0;p.y=0;p.x=c.x;p.z=c.z;
       this.changed.add(c.id);
     }else{
       let gun=this.w.items[id][3];
@@ -83,7 +85,7 @@ export class Match{
     }
   }
   collectRefill(p){
-    if(p.down||p.car>=0||p.grenades>=FRAG_CAP||p.y>1.22)return;
+    if(p.down||p.tumble||p.car>=0||p.grenades>=FRAG_CAP||p.y>1.22)return;
     const spots=this.w.refills;
     for(let i=0;i<spots.length;i++){
       const [x,z,y]=spots[i],dx=x-p.x,dz=z-p.z;
@@ -98,7 +100,7 @@ export class Match{
       return
     }
   }
-  damage(p,n,owner,gun,crit=false,electric=false,direct){
+  damage(p,n,owner,gun,crit=false,electric=false,direct,cause){
     if(!p||p.down||n<=0)return;
     if(p.shield){
       if(owner!==p.id&&gun>=0)this.events.push({type:'blocked',id:p.id,owner,gun});
@@ -108,6 +110,7 @@ export class Match{
     n=Math.min(p.hp,n);
     p.hp-=n;p.regen=540;
     const event={type:'hit',id:p.id,owner,n,crit,gun,electric:!!electric&&owner!==p.id};
+    if(cause)event.cause=cause;
     if(direct!==undefined){event.direct=direct;event.splash=!direct}
     this.events.push(event);
     if(event.electric){
@@ -116,13 +119,15 @@ export class Match{
       else electricHit(p,strong,event)
     }
     if(p.hp)return;
-    p.down=183;p.deaths++;p.vx=p.vy=p.vz=0;p.spring=p.landSlide=false;p.springBank=0;
+    if(!p.tumble)p.vx=p.vy=p.vz=0;
+    else if(p.tumble.phase==='rise')p.tumble=null;
+    p.down=183;p.deaths++;p.spring=p.landSlide=false;p.springBank=0;
     p.preparing=p.underhand=false;cancelReload(p);
     p.tersla=p.terslaKills=p.slow=p.slowPct=p.weakSlow=0;p.terslaRefreshed=false;
     if(p.car>=0)this.release(p);
     let killer=this.people.get(owner);
     if(killer&&killer!==p)killer.kills++;
-    this.events.push({type:'ko',killer:killer?.name||'Port Sol',victim:p.name,owner,id:p.id,gun});
+    this.events.push({type:'ko',killer:cause&&(!killer||killer===p)?'Crash':killer?.name||'Port Sol',victim:p.name,owner,id:p.id,gun});
     // The charge has to be active at the elimination. This counts credited
     // KOs of any kind, including a double KO on a single simulation step.
     if(killer&&killer!==p&&killer.tool===4&&killer.tersla>0&&!killer.down&&!killer.terslaRefreshed){
@@ -161,7 +166,7 @@ export class Match{
     const marks=(Array.isArray(point?.[0])?point:[point]).map(o=>carSurface(c,o));
     const counts=[0,0,0,0],max=fleet[c.t][8];
     for(const mark of marks)counts[mark.zone]++;
-    for(let zone=0;zone<4;zone++)if(counts[zone]){
+    for(let zone=0;zone<4;zone++)if(!crash&&counts[zone]){
       const wear=Math.max(1,Math.round(130*n*counts[zone]/(marks.length*max)));
       c.dmg[zone]=Math.min(100,c.dmg[zone]+wear)
     }
@@ -209,7 +214,10 @@ export class Match{
     this.propsDirty=true;
     this.events.push({type:'scatter',street:id,o:[x,.45,z],speed,kind:key})
   }
-  impact(c,{other,nx,nz,speed,transfer,dx,dz,spin,street,breakaway}){
+  injury(p,n,owner,cause){
+    this.damage(p,n,owner,-1,false,false,undefined,cause)
+  }
+  impact(c,{other,nx,nz,speed,transfer,dx,dz,spin,street,breakaway,delta,vx,vz,otherX,otherZ,arm,otherArm}){
     if(breakaway){
       this.tossProp(street,dx,dz,speed);
       this.changed.add(c.id);
@@ -222,30 +230,50 @@ export class Match{
     if(speed<=MIN_IMPACT_SPEED)return;
     const key=other?Math.min(c.id,other.id)+':'+Math.max(c.id,other.id):'wall:'+c.id;
     if(!this.freshContact(key))return;
-    // Only closing velocity along the contact normal contributes to damage.
-    // Keep the existing durability budget independent of the new impulses.
-    // Keep both driver IDs through a simultaneous wreck. The first hit
-    // can release its driver before the second side is resolved.
+    // Capture both drivers before a wreck, a fatal injury or a dismount.
+    // The solver supplies the impulse on each body. Scripted contacts
+    // without a lever arm default to a centred, inelastic collision.
     const first=c.driver,second=other?.driver;
-    const strike=(vehicle,against,sign,owner)=>{
-      const mass=fleet[vehicle.t][8],opposing=against?fleet[against.t][8]:0;
-      const share=against?Math.min(1.25,1.5*opposing/(mass+opposing)):1;
-      // Use the original health pool for the cap. Prior damage can still
-      // make a subsequent collision fatal. Deflection uses the full speed.
-      const loss=.32*((speed-MIN_IMPACT_SPEED)*share)**1.31;
-      const peak=Math.min(Math.floor(mass*MAX_IMPACT_FRACTION),Math.round(loss));
-      if(!peak||vehicle.down)return;
-      // A single pileup can produce contacts against several objects. Only
-      // add the difference if a later impact in this interval was harder.
-      const prior=this.impacts.get(vehicle);
-      const active=prior&&this.tick<prior.until;
-      const n=peak-(active?prior.peak:0);
-      if(n<=0)return;
-      this.impacts.set(vehicle,{peak,until:active?prior.until:this.tick+PILEUP_TICKS});
-      this.dent(vehicle,n,owner,-1,impactPoint(vehicle,sign*nx,sign*nz),{speed,other:against?.id??-1})
+    const strike=(vehicle,against,sign,owner,change,x,z)=>{
+      if(vehicle.down)return;
+      const ax=sign*nx,az=sign*nz;
+      const dv=change??speed*invMass[vehicle.t]/(invMass[vehicle.t]+(against?invMass[against.t]:0));
+      const point=impactPoint(vehicle,ax,az,sign===1?arm:-otherArm),{zone}=carSurface(vehicle,point);
+      const load=crashLoad(vehicle,zone,speed,dv);
+      const driver=this.people.get(vehicle.driver);
+      const effect=driver?occupantLoad(vehicle,ax,az,dv,
+        x??Math.sin(vehicle.a)*vehicle.s+Math.cos(vehicle.a)*vehicle.drift,
+        z??-Math.cos(vehicle.a)*vehicle.s+Math.sin(vehicle.a)*vehicle.drift):null;
+      // A stack of contacts is one crash. Keep independent high-water
+      // marks for chassis damage and occupant injury.
+      let prior=this.impacts.get(vehicle);
+      if(!prior||this.tick>=prior.until){
+        prior={peak:0,injury:0,until:this.tick+PILEUP_TICKS};
+        this.impacts.set(vehicle,prior)
+      }
+      const n=load.peak-prior.peak;
+      if(n>0){
+        prior.peak=load.peak;
+        applyCrush(vehicle,zone,load,n/load.peak,point);
+        this.dent(vehicle,n,owner,-1,point,{speed,delta:dv,other:against?.id??-1})
+      }
+      if(!driver){
+        if(vehicle.skid)tipBike(vehicle,dv);
+        return
+      }
+      if(driver.down||vehicle.down||driver.car!==vehicle.id)return;
+      if(effect.vy){
+        eject(driver,vehicle,effect,owner);
+        this.changed.add(vehicle.id);
+        this.events.push({type:'eject',id:driver.id,car:vehicle.id,bike:isBike(vehicle.t),
+          o:[vehicle.x,driver.y+.7,vehicle.z]})
+      }else if(effect.injury>prior.injury){
+        this.injury(driver,effect.injury-prior.injury,owner,'cabin');
+        prior.injury=effect.injury
+      }
     };
-    strike(c,other,1,second||first);
-    if(other)strike(other,c,-1,first||second)
+    strike(c,other,1,second||first,delta,vx,vz);
+    if(other)strike(other,c,-1,first||second,transfer,otherX,otherZ)
   }
   // Resolve after damage so a knocked-down prop still shields this tick.
   shock(o,r){
@@ -294,7 +322,8 @@ export class Match{
     for(const p of this.people.values())if(!p.down){
       const {x,y,z,a,vx,vy,vz,duck,car,deaths,gait,air,landing,stance,slide,floor,gun,climb,load,loadSpan,shell,shellSpan,preparing}=p;
       poses.set(p.id,{x,y,z,a,p:p.p,vx,vy,vz,duck,car,deaths,gait,air,landing,stance,slide,floor,gun,
-        climb,load,loadSpan,shell,shellSpan,preparing,rideYaw:p.rideYaw,lean:p.lean})
+        climb,load,loadSpan,shell,shellSpan,preparing,rideYaw:p.rideYaw,lean:p.lean,
+        tumble:p.tumble,ridePitch:p.ridePitch,rideHeight:p.rideHeight,rideOffset:p.rideOffset})
     }
     this.poseHistory[this.tick%this.poseHistory.length]={tick:this.tick,poses}
   }
@@ -429,14 +458,29 @@ export class Match{
       if(Math.abs(turn)>.00001)c.a=wrap(c.a+clamp(turn,-.028,.028));
       c.drift*=.84;c.spin=0;
       const stopAt=(Math.round(c[along]/125)*125-c[along])*dir;
-      let free=Math.abs(turn)<.8&&((east?lights<8:lights>=9&&lights<17)||stopAt<13.5||stopAt>13.5+c.s*.8+1);
-      if(free){
-        const near=q=>q!==c&&!q.down&&Math.abs(c[across]-q[across])<2.15&&
-          (q[along]-c[along])*dir>0&&(q[along]-c[along])*dir<5.9+c.s*.51;
-        free=!this.cars.some(near)&&!persons.some(near)&&clear(this.w,c.x+(east?dir*3:0),c.z+(east?0:dir*3),.92);
+      const setup=chassis[c.t],power=motorPower(c),old=c.s;
+      const green=east?lights<8:lights>=9&&lights<17;
+      // Cruise toward the next stop line or moving queue. Allow a shorter
+      // stopping distance when someone steps into a lane at the last moment.
+      const comfortable=setup.stop*.39,reach=9+old*.58+old*old/(2*comfortable);
+      let target=c.auto*power,emergency=Math.abs(turn)>=.8;
+      if(!green&&stopAt>=13.5)target=Math.min(target,Math.sqrt(2*comfortable*Math.max(0,stopAt-15.25)));
+      for(const group of [this.cars,persons])for(const q of group){
+        if(q===c||q.down||Math.abs(c[across]-q[across])>=2.15)continue;
+        const ahead=(q[along]-c[along])*dir;
+        if(ahead<=0||ahead>=reach)continue;
+        const leader=group===this.cars?Math.max(0,q.s*Math.cos(q.a-heading)):0;
+        const space=group===this.cars?(fleet[c.t][6]+fleet[q.t][6])*.5+1.27:fleet[c.t][6]*.5+1.68;
+        const room=ahead-space;
+        if(room<.08)emergency=true;
+        target=Math.min(target,Math.sqrt(leader**2+2*comfortable*Math.max(0,room-.39*old)))
       }
-      const power=motorPower(c);
-      c.s=clamp(c.s+(free?4.7*power:-14)*DT,0,c.auto*power);c.braking=free?0:1;
+      if(!clear(this.w,c.x+(east?dir*3:0),c.z+(east?0:dir*3),.92))emergency=true;
+      const change=emergency?-14:clamp((target-old)*3.7,-setup.stop,setup.launch*.58*power);
+      c.s=Math.max(0,old+change*DT);
+      if(c.s<.08&&(emergency||target<.06))c.s=0;
+      c.braking+=(Number(emergency||change<-.52||target<.1)-c.braking)*.28;
+      c.lean+=(clamp(turn*old*.12,-.57,.57)-c.lean)*.16;
       if(c.s>0){
         const hit=advanceCar(c,this.w,this.cars);
         if(hit)this.impact(c,hit)
@@ -483,6 +527,7 @@ export class Match{
       let bot=this.bots.has(p.id),input=bot?this.bot(p):commands.get(p.id)||{k:0,a:p.a,p:p.p};
       if(input.seq)p.seq=input.seq;
       if(p.down){
+        if(p.tumble)tumbleStep(p,this.w,this.cars,carSize,DT);
         if(!--p.down){
           let {id,name,kills,deaths,seq,tool}=p;
           Object.assign(p,this.spawn(id,name,false),{kills,deaths,seq,tool});
@@ -497,7 +542,7 @@ export class Match{
       if(p.regen)p.regen--;else if(p.hp<HP)p.hp=Math.min(HP,p.hp+1);
       const {k}=input,pressed=k&~p.last;
       if(pressed&K.USE)this.use(p);
-      if((pressed&K.SPECIAL)&&p.tool===2&&p.floor&&p.car<0&&!p.cool){
+      if(!p.tumble&&(pressed&K.SPECIAL)&&p.tool===2&&p.floor&&p.car<0&&!p.cool){
         const x=p.x+Math.sin(p.a)*3,z=p.z-Math.cos(p.a)*3,side=Math.abs(Math.cos(p.a))>.707;
         let u=side?2:.17,v=side?.17:2;
         if(inArena(x,z,u,v)&&clear(this.w,x,z,2,p.y,2.1)&&!this.cars.some(c=>!c.down&&dist(c,{x,z})<4.5)&&
@@ -510,16 +555,16 @@ export class Match{
         this.events.push({type:'spring',id:q.id,tool:3,seq:q.seq,o:[q.x,q.y,q.z],velocity:[q.vx,q.vy,q.vz]})
       },q=>{
         this.events.push({type:'tersla',id:q.id,tool:4,seq:q.seq,o:[q.x,q.y,q.z]})
-      });
+      },(q,n,owner,kind)=>this.injury(q,n,owner,kind));
       combatStep(p,k,pressed,shooter=>this.fire(shooter,input.viewTick),
         (q,underhand)=>throwFrag(this,q,underhand));
       this.collectRefill(p);
       if(p.car>=0){
         let c=this.cars[p.car];this.changed.add(p.car);
         if(impact)this.impact(c,impact);
-        if(c.down)continue;
+        if(c.down||p.car<0)continue;
         if(Math.abs(c.s)>11)for(let q of this.people.values())
-          if(q.car<0&&!q.down&&q.y<1.2&&dist(q,c)<(isBike(c.t)?1.3:2.45)&&this.freshContact(c.id+':p'+q.id))
+          if(q.car<0&&!q.down&&!(q.tumble&&q.tumble.age<15)&&q.y<1.2&&dist(q,c)<(isBike(c.t)?1.3:2.45)&&this.freshContact(c.id+':p'+q.id))
             this.damage(q,100,p.id,-1);
         continue
       }

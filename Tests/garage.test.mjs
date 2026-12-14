@@ -25,7 +25,8 @@ for(const [type,label,bike] of [[9,'190 E',false],[10,'348',false],[11,'SXV',tru
     assert.deepEqual(interactable(p,m.w,m.cars,m.missing),['drive',car.id]);
     m.use(p);
     assert.equal(p.car,car.id);
-    for(let tick=0;tick<28;tick++)m.step(new Map([[p.id,{k:K.W|(tick>15?K.A:0),a:0,p:0}]]));
+    // Allow 0.7 seconds for pedal travel, tyre bite and steering load.
+    for(let tick=0;tick<42;tick++)m.step(new Map([[p.id,{k:K.W|(tick>15?K.A:0),a:0,p:0}]]));
     assert(car.s>4);assert(Math.abs(car.lean)>.05);
     assert(Math.hypot(car.x-origin[0],car.z-origin[1])>.9);
     m.release(p);assert.equal(car.driver,0);assert.equal(p.car,-1);

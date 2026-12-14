@@ -1,6 +1,7 @@
 import * as T from './lib/three.js';
 import {mergeGeometries} from './lib/BufferGeometryUtils.js';
 import {fleet,isBike} from './city.mjs';
+import {bikePose,chassis,road} from './vehicle-dynamics.mjs';
 import {createWear,motorEffects} from './damage.mjs';
 import {damageStage} from './sim.mjs';
 
@@ -344,17 +345,28 @@ function rollWheels(gear,state,dt,bike){
   for(const {hub,spin,centre,radius,ratio,axle} of gear.wheels){
     const front=axle.startsWith('F'),side=Math.sign(centre.x);
     const panel=damage[front?0:1],door=bike?0:damage[side>0?2:3];
-    const flat=state.down?1:T.MathUtils.smoothstep(.76*panel+.44*door,35,94);
-    const steering=front&&!state.down?-state.lean*.24:0;
+    const bias=bike?1:1+side*(state.buckle?.[front?0:1]||0)*.007;
+    const bend=(front?state.frontWear:state.rearWear)||0;
+    const flat=state.down?1:T.MathUtils.smoothstep((.76*panel+.30*bend)*bias+.44*door,35,94);
+    const steering=front&&!state.down?-(state.steer??state.lean*.24):0;
     hub.position.copy(centre);
     hub.position.y=radius*(1-.21*flat);
+    if(state.driver&&Number.isFinite(state.a)){
+      // The body follows damped suspension. Unsprung contact points follow
+      // the road directly so the wheels stay planted through a kerb crossing.
+      const s=Math.sin(state.a),q=Math.cos(state.a);
+      const patch=road(state.x-q*centre.x+s*centre.z,state.z-s*centre.x-q*centre.z);
+      hub.position.y+=patch.height-(state.heave||0)
+    }
     hub.position.z-=(front?1:-1)*flat*.088;
     hub.scale.set(1+.055*flat,1-.21*flat,ratio);
     const wobble=.052*Math.sin(spin.rotation.x*2.);
     const bank=bike?state.lean*.39:0;
     if(bike)hub.position.x-=hub.position.y*Math.sin(bank);
     hub.rotation.set(0,steering,bank+side*flat*(.21+wobble),'YXZ');
-    if(!state.down)spin.rotation.x=(spin.rotation.x+state.s*dt/radius)%(Math.PI*2);
+    const powered=front?chassis[state.t].drive:1-chassis[state.t].drive;
+    const roadSpeed=state.s*(front?1:1-(state.eBrake||0))+(state.wheelspin||0)*powered*14;
+    if(!state.down)spin.rotation.x=(spin.rotation.x+roadSpeed*dt/radius)%(Math.PI*2);
   }
 }
 
@@ -367,6 +379,11 @@ export function rollVehicle(o,state,dt,distance,models,index){
   if(!data.lowMaterial)data.lowMaterial=lowFinish(low.material,color,t);
   low.material=stage===3?wreckMetal:data.lowMaterial;
   low.visible=!near;
+  // Rotate the chassis and both wheels together about the bike's centre.
+  const tip=1.41*T.MathUtils.smootherstep(Math.abs(state.tip||0),0,18)*Math.sign(state.tip||0);
+  const offset=-.48*Math.sin(tip),raise=.27*Math.abs(Math.sin(tip));
+  low.position.x=offset;
+  if(tip){low.rotation.z=tip;low.position.y=raise}
   // Preserve panel-local marks and smoke trails through an LOD transition.
   // A replacement vehicle always starts with a clean shell.
   if(data.gear&&!near)releaseDetail(o);
@@ -376,8 +393,12 @@ export function rollVehicle(o,state,dt,distance,models,index){
     const gear=data.gear??=buildGear(o,source,t,index,color,models.probe);
     const {body,panels,control}=gear;
     const rock=state.skid?Math.sin(state.skid*.24)*Math.min(1,state.skid/18):0;
-    body.rotation.set(.027*state.braking+.027*rock,0,state.lean*(isBike(t)?.39:-.039)
-      +(state.spin||0)*(isBike(t)?.105:.024)+rock*.013,'YXZ');
+    const bike=isBike(t),seat=bike?bikePose(state):null;
+    gear.parts.rotation.set(-(state.lift||0),Math.PI,tip,'YXZ');
+    gear.parts.position.set(offset,(seat?.height??(state.heave||0))+raise,-(seat?.offset||0));
+    const pitch=state.pitch??.027*state.braking;
+    const roll=bike?state.lean*.39:-state.lean*.043+(state.spin||0)*.024+rock*.013;
+    body.rotation.set(pitch+(bike?0:.027*rock),0,roll,'YXZ');
     body.position.y=stage===3?-.077:0;
     control.brakeGlow.value=state.braking>.08?2.3:.27;
     control.scorched.value=stage===3;
@@ -395,7 +416,7 @@ export function rollVehicle(o,state,dt,distance,models,index){
       }
     }
   }
-  if(distance<110&&(stage||hits?.some(hit=>hit.crash)))data.effects??=motorEffects(o,t,index);
+  if(distance<110&&(stage||hits?.some(hit=>hit.crash)||state.tip&&state.skid))data.effects??=motorEffects(o,t,index);
   if(data.effects){
     if(hits)for(const hit of hits)if(hit.crash)data.effects.spark(hit.point);
     if(distance>=110||state.hp===fleet[t][8]||!data.effects.update(state,dt)){

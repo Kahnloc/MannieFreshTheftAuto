@@ -1,8 +1,30 @@
-BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 11
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 13
 =======================================================================
 
 Extract the whole folder before you start. Leave the console window open.
 Use a fresh launcher for this build. An older match will keep its old rules.
+
+CRASHES IN PLAYTEST 13
+  A hard impact can throw you from a motorcycle. Look for the Ducati on
+  the right at the first spawn or the Aprilia on the left. In the game,
+  try a straight run into a parked car at 90 to 115 km/h. Compare that
+  with a glancing hit at the same speed. The sudden change in velocity
+  determines whether you come off the bike.
+  The camera follows you through the tumble and slide. You can lose HP
+  on impact, when you land and as you slide. Controls return as you get up.
+  Approach a fallen bike and press E or tap Drive to pick it up and ride.
+  Car occupants can be hurt in hard stops. Extreme frontal crashes can
+  throw the driver out. Bent axles reduce grip and steering, and engine
+  damage reduces power. Smoke can appear well before the fire warning.
+
+DRIVING
+  Each model has its own gearbox, brakes, suspension and grip. The bar
+  under your speed shows revs. Release the throttle early for a turn.
+  Tap Space to slide the rear, then release and steer out of the slide.
+  Hold S to brake to a stop and then reverse. On a motorcycle, hold
+  Shift + W for a wheelie. Release Shift to settle the front wheel.
+  On mobile, drag a short distance for gentle steering. Drift applies
+  the handbrake. On bikes, Lift gives throttle and raises the front.
 
 The playable area is 280 by 280 metres. An invisible boundary beyond
 the perimeter streets keeps players, bots and driven vehicles together.

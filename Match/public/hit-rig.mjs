@@ -2,6 +2,7 @@
 // Evaluate the actual joints without a mesh, assets, DOM or a graphics context.
 import {Object3D,Vector3} from './lib/three.js';
 import {pose,rest,stride} from './actors.mjs';
+import {facing} from './crashes.mjs';
 export const PLAYER_SCALE=1.065;
 export const STAND=1.82*PLAYER_SCALE;
 export const CROUCH=1.28*PLAYER_SCALE;
@@ -27,30 +28,32 @@ export function poseParams(p){
   return {phase:p.gait||0,speed,duck:p.stance??Number(!!p.duck),jump:p.floor===false,
     slide:p.slide>0,pitch:(p.p||0)+(p.climb||0),vy:p.vy||0,air:p.air??.25,land:p.landing||0,
     forward:((p.vx||0)*s-(p.vz||0)*c)/m,strafe:-((p.vx||0)*c+(p.vz||0)*s)/m,
-    load:reloadPose(p)}
+    load:reloadPose(p),tumble:p.tumble}
 }
 
 const bones=rest.map(()=>new Object3D());
 const rig={skeleton:{bones}},prop=new Object3D();
 const local=new Vector3();
 const cache=new WeakMap();
-const fields=['rideYaw','lean','x','y','z','a','p','vx','vy','vz','duck','slide','floor','stance','gait','air','landing','gun','preparing','load','climb','shell','shellSpan','loadSpan'];
+const fields=['rideYaw','ridePitch','rideOffset','rideHeight','lean','x','y','z','a','p','vx','vy','vz','duck','slide','floor','stance','gait','air','landing','gun','preparing','load','climb','shell','shellSpan','loadSpan'];
 // Capsules are in metres in the bind pose. Pads cover clothing and the small
 // cosmetic flinch that never moves the server's critical zone.
 export function hitVolumes(p,rider=false){
   const last=cache.get(p);
-  if(last&&last.rider===rider&&fields.every(k=>last[k]===p[k]))return last.parts;
+  if(last&&last.rider===rider&&last.tumble===p.tumble&&fields.every(k=>last[k]===p[k]))return last.parts;
   const seated=rider!==false,scale=seated?1:PLAYER_SCALE;
   prop.visible=!seated&&!p.preparing;
   prop.userData.slot=p.gun??1;
   pose(rig,{...poseParams(p),gun:prop,ride:seated,sxv:rider===11,ducati:rider===12});
-  const a=seated?(p.rideYaw??p.a):p.a;
-  const s=Math.sin(a||0),c=Math.cos(a||0),base=seated?.018:p.y;
+  const a=seated?(p.rideYaw??p.a):facing(p);
+  const s=Math.sin(a||0),c=Math.cos(a||0),base=seated?.018+(p.rideHeight||0):p.y;
+  const pitch=seated?(p.ridePitch||0):0,cp=Math.cos(pitch),sp=Math.sin(pitch);
   const roll=seated?(p.lean||0)*.39:0,cr=Math.cos(roll),sr=Math.sin(roll);
   function joint(i,up=0,forward=0){
     const v=local.set(0,up,forward).applyQuaternion(bones[i].quaternion).add(bones[i].position);
-    const x=(v.x*cr-v.y*sr)*scale,z=v.z*scale;
-    return [p.x-c*x+s*z,base+(v.x*sr+v.y*cr)*scale,p.z-s*x-c*z]
+    const x=(v.x*cr-v.y*sr)*scale,y=(v.x*sr+v.y*cr)*scale;
+    const z=v.z*scale*cp+y*sp+(seated?p.rideOffset||0:0);
+    return [p.x-c*x+s*z,base+y*cp-v.z*scale*sp,p.z-s*x-c*z]
   }
   const j=bones.map((_,i)=>joint(i)),parts=[];
   const add=(zone,a,b,r)=>parts.push({zone,a,b,r:r*scale});
@@ -65,7 +68,7 @@ export function hitVolumes(p,rider=false){
     add('leg',j[i+4],j[i+5],.104);
     add('foot',j[i+5],joint(i+5,-.025,.143),.09)
   }
-  const snapshot={parts,rider};
+  const snapshot={parts,rider,tumble:p.tumble};
   for(const k of fields)snapshot[k]=p[k];
   cache.set(p,snapshot);
   return parts

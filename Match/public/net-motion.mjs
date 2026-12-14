@@ -4,7 +4,7 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const mix=(a,b,f)=>a+(b-a)*f;
 const angle=(a,b,f)=>a+wrap(b-a)*f;
-const sameLife=(a,b)=>a&&b&&a.car===b.car&&a.deaths===b.deaths&&!!a.down===!!b.down;
+const sameLife=(a,b)=>a&&b&&a.car===b.car&&a.deaths===b.deaths&&!!a.down===!!b.down&&!!a.tumble===!!b.tumble;
 export const PENDING_LIMIT=36;
 export function pendingInput(queue,cmd){
   if(queue.length===PENDING_LIMIT)queue.shift();
@@ -21,6 +21,13 @@ function between(a,b,live,f){
   p.a=angle(a.a,b.a,f);
   p.gait=angle(a.gait||0,b.gait||0,f);
   p.floor=near.floor;p.duck=near.duck;p.slide=near.slide;
+  if(near.tumble){
+    p.tumble={...near.tumble};
+    p.tumble.clearance=mix(a.tumble.clearance??1,b.tumble.clearance??1,f);
+    if(a.tumble.phase===b.tumble.phase)for(const key of ['age','stage','rotation']){
+      p.tumble[key]=mix(a.tumble[key],b.tumble[key],f)
+    }
+  }
   return p
 }
 export class MotionBuffer{
@@ -92,7 +99,11 @@ export class MotionBuffer{
       if(!l||!r||l===r||c.down||r.down||l.down||c.driver!==r.driver||l.driver!==r.driver||
          Math.abs(c.x-me.x)>205||Math.abs(c.z-me.z)>205||
          (l.x-r.x)**2+(l.z-r.z)**2>25)continue;
-      vehicles[id]={...c,x:mix(l.x,r.x,f),z:mix(l.z,r.z,f),a:angle(l.a,r.a,f),lean:mix(l.lean,r.lean,f)}
+      const view=vehicles[id]={...c,x:mix(l.x,r.x,f),z:mix(l.z,r.z,f),a:angle(l.a,r.a,f),lean:mix(l.lean,r.lean,f)};
+      if(c.tip)view.tip=mix(l.tip||0,r.tip||0,f);
+      if(c.driver)for(const key of ['steer','lift','heave','pitch','slip','rpm','s','drift']){
+        if(r[key]!==undefined)view[key]=mix(l[key]||0,r[key],f)
+      }
     }
     for(let n=0;n<people.length;n++){
       const q=people[n];if(q===me||q.car<0)continue;

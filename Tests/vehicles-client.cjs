@@ -51,7 +51,7 @@ try{
       root.rotation.set(0,Math.PI,0,'YXZ');
       root.material.roughness=.77;root.material.envMapIntensity=1.2;
       o.add(root);scene.add(o);
-      const s={t,hp:m[8],s:0,down:0,dmg:[0,0,0,0],burn:0,lean:0,braking:0};
+      const s={t,hp:m[8],s:0,down:0,dmg:[0,0,0,0],burn:0,lean:0,braking:0,tip:0,buckle:null,frontWear:0};
       const look=(a,b,c,slot)=>{
         const k=5.5/(m[6]+.19);
         cam.zoom=k;cam.updateProjectionMatrix();
@@ -100,6 +100,14 @@ try{
           check(!!gear.wear&&!g.wear,'wear isolation');
           check(gear.panels[0].material!==g.panels[0].material,'cross-instance paint');
           check(gear.wheels.some(w=>w.hub.scale.y<.88),'tire unchanged');
+          if(isBike(t)){
+            s.tip=-18;advance();check(gear.parts.rotation.z< -1.3&&gear.parts.position.y>.2,'bike stayed upright');
+            s.tip=0;advance();check(gear.parts.rotation.z===0&&gear.parts.position.y===0,'bike failed to right itself')
+          }else{
+            s.buckle=[85,0,0,0];s.frontWear=54;advance();
+            const front=gear.wheels.filter(w=>w.axle[0]==='F').map(w=>w.hub.scale.y);
+            check(Math.abs(front[0]-front[1])>.04,'corner damage affected both front wheels equally')
+          }
           check(!!o.userData.effects,'missing plume');
           const marks=o.userData.scars,smoke=o.userData.effects;
           rollVehicle(o,s,1/60,102,assets,t);

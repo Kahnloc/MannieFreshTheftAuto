@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Match} from '../Match/game.mjs';
 import {fleet,isBike} from '../Match/public/city.mjs';
-import {DT,HP,K,carSize,carSurface,damageStage,makeCar,motion} from '../Match/public/sim.mjs';
+import {HP,K,carSize,carSurface,damageStage,makeCar,motion} from '../Match/public/sim.mjs';
 
 const input=(k=0,a=0,p=0)=>({k,a,p});
 const events=(m,type)=>m.events.filter(e=>e.type===type);
@@ -178,15 +178,14 @@ test('traffic reacts to an obstruction and cannot repeatedly damage the same par
   run(90);assert(parked.z< -1);assert.equal(events(m,'impact').length,2)
 });
 
-test('healthy handling is unchanged, damaged front and side panels affect performance',()=>{
+test('a healthy launch builds speed, damaged front and side panels affect performance',()=>{
   const {m,cars:[c],driver,run}=lot([[0,0,0,0]]);
   const p=driver(0,0);
-  run(24,K.W);let expected=0;
-  for(let i=0;i<24;i++)expected=(expected+fleet[0][3]*DT)*.999;
-  close(c.s,expected);assert.equal(damageStage(c),0);
+  run(24,K.W);const expected=c.s;
+  assert(expected>2.5&&expected<3.3);assert.equal(damageStage(c),0);
   const intact=structuredClone(c);
   m.dent(c,Math.ceil(c.hp*.55),0,1,[0,.5,-5]);assert.equal(damageStage(c),1);
-  c.s=0;run(24,K.W);assert(c.s<expected);
+  c.s=0;c.pedal=0;run(24,K.W);assert(c.s<expected);
   const side=structuredClone(c);
   side.dmg=[0,0,80,0];
   for(const car of [intact,c,side]){

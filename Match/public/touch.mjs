@@ -1,4 +1,5 @@
 import {K,eye,traceShot,wrap} from './sim.mjs';
+import {isBike} from './city.mjs';
 
 // Eight motion directions use the existing input protocol. Only a long
 // forward drag requests sprint, so a short drag still gives a walking pace.
@@ -15,7 +16,7 @@ export function stickBits(x,y,radius,vehicle=false){
 // Slow a thumb swipe slightly near a visible torso.
 // Never move a stationary crosshair or change the direction of a swipe.
 export function touchFriction(player,world,people,cars,yaw,pitch){
-  if(!player||player.down||player.car>=0||player.preparing)return 1;
+  if(!player||player.down||player.tumble||player.car>=0||player.preparing)return 1;
   const o=[player.x,eye(player),player.z];
   let strength=0;
   for(const q of people){
@@ -32,8 +33,12 @@ export function touchFriction(player,world,people,cars,yaw,pitch){
   return 1-strength;
 }
 
+export function stickSteering(dx,radius){
+  const u=Math.max(0,Math.min(1,(Math.abs(dx)/Math.max(radius,1)-.12)/.88));
+  return Math.round(Math.sign(dx)*(.48*u+.52*u*u)*100)/100
+}
 const bits={fire:K.FIRE,jump:K.JUMP,slide:K.DUCK,special:K.SPECIAL,frag:K.GRENADE,
-  reload:K.LOAD,swap:K.SWAP,use:K.USE,gas:K.W,brake:K.S,drift:K.JUMP};
+  reload:K.LOAD,swap:K.SWAP,use:K.USE,gas:K.W,brake:K.S,drift:K.JUMP,wheelie:K.RUN|K.W};
 
 export function touchPad({turn,pause,view,score}){
   const pad=document.getElementById('touchPad'),stick=document.getElementById('stick');
@@ -57,6 +62,7 @@ export function touchPad({turn,pause,view,score}){
       const r=stick.offsetWidth*.39;
       const scale=Math.min(1,r/Math.max(.01,Math.hypot(dx,dy)));
       walking=stickBits(dx,dy,r,vehicle);
+      if(vehicle)p.steer=stickSteering(dx,r);
       stick.firstElementChild.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)';
       stick.classList.toggle('sprint',!!(walking&K.RUN));
     }else if(['look','fire','frag'].includes(p.role)){
@@ -111,11 +117,12 @@ export function touchPad({turn,pause,view,score}){
   const use=key('use'),frag=key('frag'),special=key('special'),swap=key('swap');
   function label(el,value){if(el.textContent!==value)el.textContent=value}
   function sync(p,car,target){
-    if(vehicle!==!!car||down!==!!p.down){
-      reset();vehicle=!!car;down=!!p.down;
+    if(vehicle!==!!car||down!==!!(p.down||p.tumble)){
+      reset();vehicle=!!car;down=!!(p.down||p.tumble);
       pad.classList.toggle('driving',vehicle);pad.classList.toggle('down',down);
     }
     use.hidden=!(car||target||p.preparing);
+    key('wheelie').hidden=!car||!isBike(car.t);
     label(use,car?'EXIT':p.preparing?'CANCEL':target?.[0]==='drive'?'DRIVE':'TAKE');
     label(frag,'FRAG '+(p.grenades??0));
     label(special,p.cool?(Math.ceil(p.cool/6)/10).toFixed(1):p.springBank?'SKILL +1':'SKILL');
@@ -123,5 +130,8 @@ export function touchPad({turn,pause,view,score}){
     label(swap,p.preparing?'CANCEL':'SWAP');
     swap.hidden=p.second<0&&!p.preparing;
   }
-  return {read,sync,reset,show(visible){pad.hidden=!visible;if(!visible)reset()}};
+  function steering(){
+    for(const p of pointers.values())if(p.role==='move')return p.steer
+  }
+  return {read,sync,reset,steering,show(visible){pad.hidden=!visible;if(!visible)reset()}};
 }

@@ -1,6 +1,7 @@
 import * as T from './lib/three.js';
 import {clips} from './motion-data.mjs';
 import {clamp} from './city.mjs';
+import {RISE_TICKS} from './crashes.mjs';
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const smooth=(a,b,x)=>T.MathUtils.smoothstep(x,a,b);
 
@@ -117,8 +118,45 @@ function mixClip(out,clip,t,weight=1){
   for(let k=0;k<a.length;k++)out[k]+=((a[k]+(b[k]-a[k])*f)*.001-out[k])*weight
 }
 const fract=x=>x-Math.floor(x);
-export function pose(body,{phase=0,speed=0,duck=0,jump=false,ride=false,sxv=false,ducati=false,slide=false,pitch=0,gun=null,recoil=0,strafe=0,forward=1,
+// Work in a rotating pelvis frame, then transform the solved joints back
+// into model space. The renderer and the server use this same fall pose.
+function tumblePose(body,t){
+  const bones=body.skeleton.bones,hip=bones[0],head=bones[1];
+  const rise=t.phase==='rise'?t.stage/RISE_TICKS:0;
+  const seated=smooth(0,.58,rise),up=smooth(.44,1,rise);
+  const flying=t.phase==='air'?1:1-smooth(0,9,t.stage+(rise?10:0));
+  const curl=Math.sin(t.age*.25)*flying,fling=Math.sin(t.age*.36)*flying;
+  const fall=t.rotation+seated*1.96-up*.39;
+  const roll=t.sign*(.16+.32*flying+.17*curl)*(1-up);
+  const turn=new T.Quaternion().setFromEuler(new T.Euler(fall,.19*curl,roll,'YXZ'));
+  hip.position.set(0,0,0);
+  hip.quaternion.identity();
+  const point=i=>rest[i].clone().sub(rest[0]);
+  head.position.copy(point(1));head.rotation.set(.21+.22*flying-.15*up,.17*fling,.07*t.sign);
+  for(const s of [-1,1]){
+    const j=s<0?2:8;
+    const hand=v(s*(.59+.11*fling),.248+.21*s*curl,.045+.17*(1+s*fling)*flying);
+    hand.lerp(v(.36*s,-.31,-.035),seated).lerp(v(.29*s,.06,.19),up);
+    chain(bones,j,point(j),hand,v(s,-.8,-.1),v(s,0,0),.313,.248);
+    bones[j+2].scale.setScalar(1);
+    const ankle=v(s*(.19+.055*curl),-.74+.23*flying+s*.093*fling,.02+.19*flying);
+    ankle.lerp(v(.17*s,-.29,.35),seated).lerp(v(.13*s,-.79,.025),up);
+    chain(bones,j+3,point(j+3),ankle,v(.23*s,.12,1),v(0,-1,0),.413,.401,true);
+    bones[j+5].rotation.set(-.11+.25*s*fling,s*.12,0)
+  }
+  let height=.225+.555*(t.clearance??1)*flying+.16*seated+.51*up;
+  for(const [i,b] of bones.entries()){
+    b.position.applyQuaternion(turn);
+    b.quaternion.premultiply(turn);
+    // Keep the head, knees and elbows above the pavement during the roll.
+    height=Math.max(height,(i===1?.19:i===0?.22:.093)-b.position.y)
+  }
+  for(const b of bones)b.position.y+=height;
+  return body
+}
+export function pose(body,{tumble=null,phase=0,speed=0,duck=0,jump=false,ride=false,sxv=false,ducati=false,slide=false,pitch=0,gun=null,recoil=0,strafe=0,forward=1,
     load=0,clock=0,vy=5,air=.25,land=0,hurt=0,side=1,critical=false,fallen=0}={}){
+  if(tumble)return tumblePose(body,tumble);
   const bones=body.skeleton.bones,t=fract(phase/(2*Math.PI)),run=smooth(.1,2.4,speed);
   const motion=new Float32Array(24),fast=smooth(4.85,6.5,speed);
   mixClip(motion,clips.idle,fract(clock/2.5));

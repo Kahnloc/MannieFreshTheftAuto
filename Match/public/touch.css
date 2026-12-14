@@ -95,7 +95,7 @@ body:not(.touch) .touchGuide{display:none}
 #touchPad [data-key=fire],#touchPad [data-key=gas]{right:calc(var(--rt) + 1.1*var(--key));bottom:calc(var(--bt) + 1.04*var(--key))}
 #touchPad [data-key=aim],#touchPad [data-key=brake]{right:calc(var(--rt) + 2.63*var(--key));bottom:calc(var(--bt) + 1.1*var(--key))}
 #touchPad [data-key=jump],#touchPad [data-key=drift]{right:var(--rt);bottom:calc(var(--bt) + 1.32*var(--key))}
-#touchPad [data-key=slide]{right:calc(var(--rt) + .48*var(--key));bottom:var(--bt)}
+#touchPad [data-key=slide],#touchPad [data-key=wheelie]{right:calc(var(--rt) + .48*var(--key));bottom:var(--bt)}
 #touchPad [data-key=reload]{right:calc(var(--rt) + 1.74*var(--key));bottom:var(--bt)}
 #touchPad [data-key=special]{left:var(--lt);bottom:calc(var(--bt) + 2.88*var(--key))}
 #touchPad [data-key=frag]{left:calc(var(--lt) + 1.15*var(--key));bottom:calc(var(--bt) + 2.88*var(--key))}
