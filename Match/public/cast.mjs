@@ -1,5 +1,5 @@
 // All six looks use the match's 14 animation pivots. Geometry, weights,
-// clothing, hair cards and occlusion are fitted offline in street-cast.mjs.
+// clothing and occlusion are fitted offline in port-cast.mjs.
 import * as T from './lib/three.js';
 import {newBody} from './actors.mjs';
 import {finish} from './finish.mjs';
@@ -122,24 +122,7 @@ export function cameraSleeves(geo){
   return arm
 }
 
-function print(ctx){
-  ctx.translate(256,256);
-  ctx.fillStyle='#162e35';ctx.beginPath();ctx.arc(0,-30,196,0,2*Math.PI);ctx.fill();
-  ctx.save();ctx.beginPath();ctx.arc(0,-30,174,0,2*Math.PI);ctx.clip();
-  const sky=ctx.createLinearGradient(0,-204,0,60);
-  sky.addColorStop(0,'#da3f21');sky.addColorStop(1,'#ffbf55');ctx.fillStyle=sky;ctx.fillRect(-200,-220,400,300);
-  ctx.fillStyle='#fff1bf';ctx.beginPath();ctx.arc(38,-67,75,0,2*Math.PI);ctx.fill();
-  ctx.fillStyle='#162e35';
-  for(let i=0;i<12;i++){
-    const y=-32+Math.cos(i*14)*36;
-    ctx.fillRect(-178+i*31,y,29,155)
-  }
-  ctx.fillStyle='#56c7c7';for(let i=0;i<7;i++)ctx.fillRect(-180,45+i*14,360,4+i);
-  ctx.restore();
-  ctx.fillStyle='#101e22';ctx.font='900 76px Arial';ctx.textAlign='center';ctx.fillText('PORT SOL',0,237)
-}
-export function wardrobe(models,maps,painted){
-  const stamp=painted(print,512,512);
+export function wardrobe(models,maps){
   const sources=castNames.map((name,i)=>{
     const mesh=models['cast'+i].children[0],geo=mesh.geometry,mat=mesh.material;
     mat.map.anisotropy=4;
@@ -150,52 +133,32 @@ export function wardrobe(models,maps,painted){
     const source=sources[i];
     if(first&&!source.armGeo)source.armGeo=cameraSleeves(source.geo);
     const body=newBody(source,first),mat=body.material;
-    mat.customProgramCacheKey=()=>first?'cast-view':'cast-player';
+    mat.customProgramCacheKey=()=>first?'street17-view':'street17-player';
     mat.onBeforeCompile=shader=>{
-      shader.uniforms.lookId={value:i};shader.uniforms.portPrint={value:stamp};
       shader.vertexShader='attribute float _fabric,_cavity;varying vec2 fabric; varying vec3 bind;\n'+shader.vertexShader
         .replace('#include <begin_vertex>','#include <begin_vertex>\nfabric=vec2(_fabric,_cavity);bind=position;');
-      shader.fragmentShader='uniform int lookId; uniform sampler2D portPrint;varying vec2 fabric; varying vec3 bind;\n'+shader.fragmentShader
+      shader.fragmentShader='varying vec2 fabric; varying vec3 bind;\n'+shader.fragmentShader
         .replace('#include <color_fragment>',`#include <color_fragment>
           float ao=fabric.y;
           float x=abs(bind.x),y=bind.y;
           float coat=fabric.x;
           vec3 ink=diffuseColor.rgb;
-          // Separate pigments and surface response for the layers of the atlas.
-          if(coat>.9){
-            float jeans=1.-smoothstep(.917,1.01,y);
-            if(lookId==0){
-              ink*=mix(vec3(.71,.77,.72),vec3(.26,.31,.39),jeans);
-            }else if(lookId==1){
-              float denim=dot(ink,vec3(.24,.55,.21));
-              ink=mix(denim*vec3(2.95,.54,.28),ink*.72,jeans);
-            }else if(lookId==2){
-              vec2 uv=vec2((bind.z>0.?1.:-1.)*bind.x,(y-1.28))/.29+.5;
-              vec4 art=texture2D(portPrint,clamp(uv,0.,1.));
-              if(abs(bind.z)>.067&&x<.145)ink*=mix(vec3(.88,.83,.72),art.rgb,art.a);
-            }else if(lookId==3){
-              ink=mix(vec3(.17,1.47,1.16)*ink,ink*vec3(.26,.29,.34),jeans);
-            }else if(lookId==5)ink*=mix(vec3(1.55,.93,.79),vec3(.58,.46,.35),jeans);
+          // The Pro scans are continuous from head to torso. Keep painted
+          // fabric seams, skin and hair in the same lighting space.
+          float glovePanel=step(.609,x)*(1.-smoothstep(.003,.012,coat));
+          float skin=1.-smoothstep(.06,.22,coat);
+          ink=pow(ink,vec3(.91))*.94;
+          if(glovePanel>.5){
+            ink=vec3(.019,.023,.029);
+            ink+=vec3(.061,.056,.048)*(1.-smoothstep(.0009,.0025,abs(x-.684)));
           }
-          if(abs(coat)<.05){
-            ink*=vec3(.88,.81,.76);
-            float shade=1.-.25*exp(-150.*abs(y-1.653));
-            ink*=mix(1.,shade,step(.012,bind.z));
-            if(lookId==0&&y>1.52&&y<1.65){
-              float edge=smoothstep(1.532,1.56,y)*(1.-smoothstep(1.576+x*.72,1.592+x*.74,y));
-              float grit=fract(sin(dot(floor(bind.xy*657.),vec2(78.87,15.61)))*2111.);
-              ink*=1.-(.52+.24*grit)*edge*smoothstep(-.07,-.025,bind.z);
-            }
-            if(y>1.18&&x>.688){
-              float seam=1.-smoothstep(.001,.002,abs(x-.717));
-              ink=vec3(.017,.021,.024)*(.75+.85*ink.r)+seam*vec3(.29,.17,.075);
-            }
-          }
+          ao=mix(1.,ao,.46+.24*coat);
           ${first?gloveFinish:''}
           diffuseColor.rgb=ink*mix(ao,ao*ao,.38);
         `)
         .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-          roughnessFactor=coat<-.8?.25:coat<0.?.61:coat<.1?.53:coat<.7?.46:.81;
+          roughnessFactor=mix(.78,.61,skin);
+          if(y>1.60)roughnessFactor=.65;
           ${first?'if(x>.642 && abs(coat)<.1)roughnessFactor=.67;':''}`)
       // Soft sky fill on the silhouette as fabric detail becomes subpixel.
       // This still goes through depth testing, tone mapping and city fog.

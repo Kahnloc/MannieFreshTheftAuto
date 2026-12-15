@@ -3,7 +3,7 @@ import {rng} from './city.mjs';
 
 // The sky and distant ridgelines sit outside the game district. Use the
 // ordinary scene depth buffer so foreground silhouettes stay perfectly sharp.
-export function coast(scene,sky,rock){
+export function coast(scene,sky,rock,mobile=false){
   const sun=new T.Vector3(-85,73,68).normalize();
   sky.wrapS=T.RepeatWrapping;
   const dome=new T.Mesh(new T.SphereGeometry(1,48,28),new T.ShaderMaterial({
@@ -52,7 +52,7 @@ export function coast(scene,sky,rock){
     const i=Math.floor(t),v=t-i;
     return T.MathUtils.lerp(table[i&1023],table[(i+1)&1023],v*v*(3-2*v))
   };
-  const points=[],uv=[],indices=[],n=720,rows=18;
+  const points=[],uv=[],indices=[],n=mobile?360:720,rows=mobile?9:18;
   for(let layer=0;layer<2;layer++){
     const base=points.length/3;
     for(let j=0;j<=rows;j++){
@@ -62,7 +62,7 @@ export function coast(scene,sky,rock){
         const h=theta+.38*f+.105*noise(theta*15+f);
         const ridge=.32+.63*noise(h)+.27*noise(h*3.6)+.14*noise(h*9.8)+.055*noise(h*31.9)+.018*noise(h*96.);
         const r=(layer?2780:1840)-f*540+125*noise(h*2.3);
-        const edge=T.MathUtils.smoothstep(Math.min(i,n-i),0,90);
+        const edge=T.MathUtils.smoothstep(Math.min(i,n-i),0,n/8);
         const y=ridge*(layer?547:293)*edge*(1-f*f)-f*145-25;
         points.push(r*Math.sin(a),y,-r*Math.cos(a));uv.push(i/n*117+f*1.2,f*3.4);
         if(i<n&&j<rows){

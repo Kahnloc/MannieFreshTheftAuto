@@ -19,12 +19,26 @@ $('guardLabel').textContent=desktop.supported?'Fullscreen shortcut protection':'
 const game={me:null,people:[],vehicles:w.cars.map(makeCar),missing:{},third:false,shots:[],frags:[]};
 const mobile=matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&navigator.platform==='MacIntel');
 let touch=mobile;
-if(mobile){document.body.classList.add('mobile');$('quality').value='fast'}
+if(mobile){
+  document.body.classList.add('mobile');
+  $('quality').prepend(new Option('Auto','auto'));
+  $('quality').value='auto'
+}
+const qualityKey=mobile?'mobileQuality':'quality';
 let engine,socket,self=0,yaw=0,pitch=0,seq=0,queue=[],mask=0,pulses=0,ready=false;
 let time=0,hit=0,damage=0,message=0,banner='',invite='',ac,master,noise,motor,manualLook=0;
 let running=false,paused=false,feed=[],last=performance.now(),debt=0,rank=0,wasCar=-1;
 let viewTick=0,modern=false,analog=false,targetKey='',total=0,impact='',incoming=null;
 let net=new MotionBuffer(),presented=null;
+let frames=0,frameStart=0,frameRate=0,replyMs=0;
+function renderInfo(){
+  if(!mobile||!paused)return;
+  const info=$('renderInfo');
+  info.hidden=false;
+  const rate=frameRate?' · '+frameRate+' FPS':'';
+  const ack=running&&replyMs?' · Reply '+Math.round(replyMs)+' ms':'';
+  info.textContent=canvas.width+' × '+canvas.height+rate+ack
+}
 const predicted=new Map();
 let springSeq=-1,refill=0,electricSeq=-1,tagged=0,renewed=0;
 const abilitiesInfo=['Burst in the direction you move. Recharges in 5s.',
@@ -72,7 +86,9 @@ if(location.hostname==='127.0.0.1'&&/^[a-f0-9]{32}$/.test(room)){
 try{
   const remembered=Number(localStorage.getItem('lookId'));
   if(Number.isInteger(remembered)&&castNames[remembered])lookId=remembered;
-  for(let id of ['handle','tool','sens','swipe','volume','quality'])if(localStorage.getItem(id))$(id).value=localStorage.getItem(id);
+  for(let id of ['handle','tool','sens','swipe','volume'])if(localStorage.getItem(id))$(id).value=localStorage.getItem(id);
+  const preset=localStorage.getItem(qualityKey);
+  if([...$('quality').options].some(o=>o.value===preset))$('quality').value=preset;
   $('assist').checked=localStorage.getItem('assist')!=='off';
   $('protectKeys').checked=desktop.supported&&localStorage.getItem('protectKeys')!=='off';
   if(localStorage.getItem('controls'))touch=localStorage.getItem('controls')==='touch';
@@ -96,12 +112,13 @@ $('tool').onchange=()=>$('toolInfo').textContent=abilitiesInfo[+$('tool').value]
 $('tool').onchange();
 const save=()=>{try{
   localStorage.setItem('lookId',String(lookId));
-  for(let id of ['handle','tool','sens','swipe','volume','quality'])localStorage.setItem(id,$(id).value);
+  for(let id of ['handle','tool','sens','swipe','volume'])localStorage.setItem(id,$(id).value);
+  localStorage.setItem(qualityKey,$('quality').value);
   localStorage.setItem('assist',$('assist').checked?'on':'off');
   if(desktop.supported)localStorage.setItem('protectKeys',$('protectKeys').checked?'on':'off');
   localStorage.setItem('controls',touch?'touch':'mouse')
 }catch{}};
-$('quality').onchange=()=>{engine?.quality($('quality').value);save()};
+$('quality').onchange=()=>{engine?.quality($('quality').value);renderInfo();save()};
 $('protectKeys').onchange=()=>{
   if(!$('protectKeys').checked)desktop.exit();
   showLaunchMode();save()
@@ -308,10 +325,12 @@ function predict(p,c,live=false){
     play(1290,.28,.15,330,true);play(3850,.12,.06,650,true,master,.045)
   }
 }
+let previousRank='',previousFeed='';
 function scoreboard(){
   const sorted=[...game.people].sort((a,b)=>b.kills-a.kills||a.deaths-b.deaths);
   rank=sorted.indexOf(game.me)+1;
-  $('rank').innerHTML='<b>#'+rank+'</b> &nbsp; / &nbsp; '+sorted.length+' &nbsp; &nbsp; '+game.me.kills+' KO &nbsp; '+game.me.deaths+' D';
+  const label='<b>#'+rank+'</b> &nbsp; / &nbsp; '+sorted.length+' &nbsp; &nbsp; '+game.me.kills+' KO &nbsp; '+game.me.deaths+' D';
+  if(label!==previousRank){$('rank').innerHTML=label;previousRank=label}
   const panel=$('score');
   if(panel.hidden)return;
   // Tab keeps the pointer captured. Fit a busy room into two ranked columns
@@ -350,6 +369,16 @@ function state(s){
   game.me=p;
   for(let e of s.events)effect(e);
   for(const [serial,fx] of predicted)if(serial<=p.fired||time-fx.time>.6)predicted.delete(serial);
+  if(mobile){
+    // Time to receive authoritative input confirmation, including simulation
+    // and snapshot scheduling. This is deliberately not labeled network ping.
+    const ack=queue.find(c=>c.seq===p.seq);
+    if(first)replyMs=0;
+    if(ack){
+      const elapsed=performance.now()-ack.sent;
+      replyMs=replyMs ? .8*replyMs+.2*elapsed : elapsed
+    }
+  }
   queue=queue.filter(c=>c.seq>p.seq);
   for(let c of queue)predict(p,c);
   p.a=yaw;p.p=pitch;
@@ -379,6 +408,7 @@ function mousePlay(){
 function menu(visible){
   clearCrouch();heldShift.clear();
   paused=visible;$('pause').hidden=!visible;mask=pulses=0;$('score').hidden=true;
+  renderInfo();
   $('playing').hidden=!running;$('resume').textContent=running?'RESUME':'BACK';
   $('invitebox').hidden=!running||!invite;$('invitelink').value=invite;
   pad.show(touch&&running&&!visible);
@@ -503,7 +533,12 @@ addEventListener('mousemove',e=>{
   yaw=wrap(yaw+e.movementX*sensitivity);pitch=clamp(pitch-e.movementY*sensitivity,-1.46,1.46)
 });
 const radar=$('radar').getContext('2d');
+// The map doesn't need a 120 Hz layout or a new spatial query each frame.
+const radarBlocks=w.solids.filter(b=>b.h>4&&b.r-b.l>5);
+let mapTime=0;
 function minimap(p){
+  if(mobile&&time<mapTime)return;
+  mapTime=time+1/24;
   const c=radar;
   c.fillStyle='#101e30e8';c.fillRect(0,0,162,162);c.save();c.translate(81,81);c.rotate(-yaw);
   c.scale(.77,.77);c.translate(-p.x,-p.z);
@@ -513,7 +548,7 @@ function minimap(p){
     c.fillRect(p.x-155,Math.round(p.z/125)*125+i*125-10.5,310,21)
   }
   c.fillStyle='#34445b';
-  for(let b of w.near(p.x,p.z,124))if(b.h>4&&b.r-b.l>5)c.fillRect(b.l,b.t,b.r-b.l,b.f-b.t);
+  for(const b of radarBlocks)if(b.r>p.x-150&&b.l<p.x+150&&b.f>p.z-150&&b.t<p.z+150)c.fillRect(b.l,b.t,b.r-b.l,b.f-b.t);
   for(const v of w.venues){
     if(Math.abs(v.x-p.x)>145||Math.abs(v.z-p.z)>145)continue;
     c.fillStyle='#172738';c.fillRect(v.x-v.w/2,v.z-v.d/2,v.w,v.d);
@@ -547,7 +582,9 @@ function minimap(p){
 function hud(){
   let p=game.me,g=gear[p.gun],car=game.vehicles[p.car],target=interactable(p,w,game.vehicles,game.missing),kind=p.tool;
   $('district').textContent=(p.y<4.4&&venueAt(w.venues,p.x,p.z)?.name)||district(p.x,p.z);
-  feed=feed.filter(r=>r[1]>time).slice(0,4);$('feed').innerText=feed.map(r=>r[0]).join('\n');
+  if(feed.length)feed=feed.filter(r=>r[1]>time).slice(0,4);
+  const lines=feed.map(r=>r[0]).join('\n');
+  if(previousFeed!==lines){$('feed').innerText=lines;previousFeed=lines}
   $('nick').textContent=p.shield?'Protected':p.name;
   $('hp').textContent=Math.ceil(p.hp);$('bar').firstElementChild.style.width=p.hp*100/HP+'%';
   $('life').classList.toggle('critical',p.hp<=HP*.3);
@@ -677,6 +714,7 @@ function update(){
   const cmd={seq:++seq,k:paused||cancel?K.CANCEL:buttons,a:yaw,p:pitch};pulses=0;
   if(touch&&modern&&analog&&p.car>=0&&!paused)cmd.steer=pad.steering();
   const {x,y,z}=p;
+  if(mobile)cmd.sent=performance.now();
   pendingInput(queue,cmd);predict(p,cmd,true);
   net.moved(p,x,y,z);
   // The previous protocol ignores five-element frames entirely.
@@ -686,6 +724,14 @@ function update(){
   socket.send(JSON.stringify(wire));
 }
 function frame(now){
+  if(mobile){
+    if(!frameStart||now-last>500){frameStart=now;frames=0}
+    if(now-frameStart>=1000){
+      frameRate=Math.round(frames*1000/(now-frameStart));frames=0;frameStart=now;
+      renderInfo()
+    }
+    frames++
+  }
   const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;time+=dt;debt+=dt;
   while(debt>=DT){update();debt-=DT}
   if(running){game.me.a=yaw;game.me.p=pitch;hud()}

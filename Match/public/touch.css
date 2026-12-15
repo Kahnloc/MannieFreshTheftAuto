@@ -14,6 +14,7 @@ body:not(.touch) .touchGuide{display:none}
 .touchGuide b{font-size:11px;color:var(--pop)}
 .touch #prefs input[type=checkbox]{width:22px;height:22px}
 .touch #prefs label{min-height:30px}
+.mobile #renderInfo{font:11px/1.4 Arial,sans-serif;color:var(--pale);font-variant-numeric:tabular-nums}
 .touch .panel{max-height:calc(100dvh - var(--tp) - var(--bt));overscroll-behavior:contain;touch-action:pan-y}
 .touch #pause{z-index:6;box-sizing:border-box;padding:var(--tp) var(--rt) var(--bt) var(--lt)}
 .touch #resume{min-height:42px}

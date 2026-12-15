@@ -1,6 +1,6 @@
 const {chromium}=require('playwright');
 const path=require('path');
-const mode=process.argv[2]||'lifecycle';
+const mode=process.argv[2]||'lifecycle',mobile=process.argv.includes('--mobile');
 require('node:fs').mkdirSync('.work',{recursive:true});
 const {strict:assert}=require('assert');
 (async()=>{
@@ -16,12 +16,12 @@ try{
        contentType:file.endsWith('.glb')?'model/gltf-binary':file.endsWith('.hdr')?'application/octet-stream':'text/javascript'})
   });
   await page.goto('http://assets.local/');
-  await page.evaluate(async test=>{
+  await page.evaluate(async ({test,mobile})=>{
     const [T,{GLTFLoader},{RGBELoader},{fleet,isBike},{fit},motors]=await Promise.all(['lib/three.js','lib/GLTFLoader.js','lib/RGBELoader.js','city.mjs','objects.mjs','motors.mjs'].map(f=>import('/'+f)));
     const {rollVehicle,vehicleImpact,releaseVehicle}=motors;
-    const [vector,...models]=await Promise.all(['vector',...fleet.map((_,i)=>'v'+i)].map(name=>new GLTFLoader().loadAsync('/art/'+name+'.glb').then(m=>m.scene)));
-    const assets={vector};
-    for(const i of fleet.keys())if(i!==3)assets['motor'+i]=(await new GLTFLoader().loadAsync('/art/motor'+i+'.glb')).scene;
+    const [vector,...models]=await Promise.all(['vector',...fleet.map((_,i)=>'v'+i)].map(name=>new GLTFLoader().loadAsync((mobile&&name==='vector'?'/art/mobile/':'/art/')+name+'.glb').then(m=>m.scene)));
+    const assets={vector,mobile};
+    for(const i of fleet.keys())if(i!==3)assets['motor'+i]=(await new GLTFLoader().loadAsync((mobile&&i<9?'/art/mobile/motor':'/art/motor')+i+'.glb')).scene;
     const canvas=document.querySelector('canvas');canvas.width=innerWidth;canvas.height=innerHeight;let ctx=canvas.getContext('2d');
     const gl=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}),scene=new T.Scene(),cam=new T.OrthographicCamera(-2.75,2.75,1.46,-1.34,.01,100);
     gl.setSize(440,224);
@@ -85,6 +85,14 @@ try{
           check(Math.abs(centre.y-radius)<.04,'not on ground '+centre.y+' '+radius);
           check(axle[0]==='F'?centre.z>0:centre.z<0,'axle label');
         }
+        if(t<9){
+          for(const w of g.wheels)check(Math.abs(1-w.ratio)<.001,'oval tyre');
+          check(g.control.fleetSlot.value===t,'wrong traffic livery');
+          const f=g.wheels.find(w=>w.axle.startsWith('F')),r=g.wheels.find(w=>w.axle.startsWith('R'));
+          rollVehicle(twin,{...intact,s:9,steer:.3},1/60,15,assets,t+1);
+          check(Math.abs(f.hub.rotation.y+.3)<.001&&r.hub.rotation.y===0,'wrong steering axle');
+          check(f.spin.rotation.x>0&&r.spin.rotation.x>0,'wheel rotation');
+        }else check(!g.control.fleetSlot,'traffic styling on the reference collection');
         twin.visible=false;
         const vertices=g.panels[0].geometry.attributes.position.array;
         const baseline=vertices.slice();
@@ -147,8 +155,8 @@ try{
       scene.remove(o)
     }
     console.log('Draw calls '+gl.info.render.calls+' programs '+gl.info.programs.length);
-  },mode);
-  await page.screenshot({path:'.work/vehicle-'+mode+'.jpg',quality:94});
+  },{test:mode,mobile});
+  await page.screenshot({path:'.work/vehicle-'+mode+(mobile?'-mobile':'')+'.jpg',quality:94});
   assert.deepEqual(errors,[]);
 }finally{await browser.close()}
 })();

@@ -2,7 +2,7 @@ import * as T from './lib/three.js';
 import {rng} from './city.mjs';
 
 export const STONE=0,ALLOY=1,CURTAIN=2,VENT=3,LIGHT=4,GLAZING=5,CANVAS=6,PLASTER=7,
-  GARDEN=8,HOTEL=9,CLUB=10,ART=11,FAN=12,SHUTTER=13;
+  GARDEN=8,HOTEL=9,CLUB=10,ART=11,FAN=12,SHUTTER=13,OFFICE=14,RAIL=15;
 const steel=0x8c989b,graphite=0x212c34,sand=0xe9dfc7,bronze=0xb48c59;
 
 // Three original landmark panels and a row of hanging foliage. Keeping the

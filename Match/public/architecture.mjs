@@ -1,7 +1,9 @@
 import * as T from './lib/three.js';
+import {highrise,sites} from './highrises.mjs';
+import {officePanes,utils} from './glazing.mjs';
 import {BLOCK} from './city.mjs';
 import {STONE,ALLOY,CURTAIN,VENT,LIGHT,GLAZING,CANVAS,PLASTER,GARDEN,HOTEL,CLUB,ART,FAN,SHUTTER,
-  facadeAtlas,podium,bays} from './facades.mjs';
+  OFFICE,RAIL,facadeAtlas,podium,bays} from './facades.mjs';
 
 // All dimensions are metres. The source building envelopes and their two
 // street-facing elevations belong to city.mjs. Leave those envelopes intact.
@@ -31,17 +33,21 @@ function finishes(maps){
       trimFace=vec3(uv.x*across,uv.y*span.y,abs(normal.y));
       trimUV=uv;
       if(trimFinish.w==2.)trimFace.xy=uv*max(vec2(1.),floor(vec2(across/1.77,span.y/3.4)+.5));
+      if(trimFinish.w==${OFFICE}.){
+        trimFace.xy=uv*max(vec2(1.),floor(vec2(across,span.y)/3.4+.5));
+        trimUV=instanceMatrix[3].xz;
+      }
     `);
-    shader.uniforms.trimStone={value:maps.stone??maps.cement};
+    shader.uniforms.concreteMap={value:maps.stone??maps.cement};
     shader.uniforms.trimStoneN={value:maps.stoneN??maps.cementN};
     shader.uniforms.trimStoneR={value:maps.stoneR??maps.cementR};
     shader.uniforms.trimPlaster={value:maps.plaster??maps.cement};
     shader.uniforms.trimPlasterN={value:maps.plasterN??maps.cementN};
     shader.uniforms.trimPlasterR={value:maps.plasterR??maps.cementR};
     shader.uniforms.trimArtwork={value:atlas};
-    shader.uniforms.trimEnv={value:maps.env};
-    shader.fragmentShader=shared+`
-      uniform sampler2D trimStone,trimStoneN,trimStoneR,trimPlaster,trimPlasterN,trimPlasterR,trimArtwork,trimEnv;
+    shader.uniforms.urbanMap={value:maps.env};
+    shader.fragmentShader=shared+utils+`
+      uniform sampler2D concreteMap,trimStoneN,trimStoneR,trimPlaster,trimPlasterN,trimPlasterR,trimArtwork,urbanMap;
       float trimGap(float p,float width){
         float footprint=fwidth(p);
         float delta=min(.49,footprint*.55+.001);
@@ -56,7 +62,7 @@ function finishes(maps){
         ray.y=ray.y*.79+warp;
         ray=normalize(ray);
         vec2 uv=vec2(atan(ray.z,ray.x)*.15915494+.5,asin(clamp(ray.y,-1.,1.))*.31830989+.5);
-        vec3 reflected=min(vec3(1.8),texture2D(trimEnv,uv).rgb);
+        vec3 reflected=min(vec3(1.8),texture2D(urbanMap,uv).rgb);
         float angle=clamp(1.-abs(dot(direction,normalWorld)),0.,1.);
         return reflected*vec3(.57,.73,.87)*(.245+.53*angle*angle);
       }
@@ -72,7 +78,7 @@ function finishes(maps){
           vec3 tangent=abs(trimNormal.x)>.5?vec3(0.,0.,1.):vec3(1.,0.,0.);
           vec3 up=trimFace.z>.62?vec3(0.,0.,1.):vec3(0.,1.,0.);
           vec2 surface=vec2(dot(tangent,trimPoint),dot(up,trimPoint))*(stone?.212:.39);
-          vec3 tile=stone?texture2D(trimStone,surface).rgb:texture2D(trimPlaster,surface).rgb;
+          vec3 tile=stone?texture2D(concreteMap,surface).rgb:texture2D(trimPlaster,surface).rgb;
           vec2 relief=(stone?texture2D(trimStoneN,surface).xy:texture2D(trimPlasterN,surface).xy)*2.-1.;
           trimBump=(tangent*relief.x+up*relief.y)*(stone?.91:.54);
           finishColor*=stone?clamp(.37+tile*1.39,.36,1.31):clamp(.45+tile*.91,.56,1.23);
@@ -94,10 +100,34 @@ function finishes(maps){
           finishColor=mix(vec3(.065,.083,.087),finishColor*(.73+.42*room-.37*spandrel)+.11*blinds,pane);
           finishMetal=.22+.09*pane;finishRough=.42-.22*pane;
           trimLight=trimReflection((room-.5)*.012)*pane*(1.-.37*spandrel);
+        }else if(trimStyle==${OFFICE}.){
+          // Use the same recessed offices as the surrounding city. The UVs
+          // start at this wing's floor slab instead of at street level.
+          vec3 wp=trimPoint,axis=normalize(trimNormal);
+          // Snap away interpolation noise before hashing the wing centre.
+          // Even a tiny error in the seed makes blinds sparkle in motion.
+          vec2 origin=floor(trimUV*20.+.5)*.05;
+          vec3 midpoint=vec3(origin.x,0.,origin.y);
+          vec2 tangent=vec2(axis.z,-axis.x);
+          vec2 face=vec2(dot(tangent,wp.xz),wp.y);
+          vec2 grid=trimFace.xy,scale=vec2(3.4);
+          float seed=rand2(midpoint.xz*.753);
+          diffuseColor.rgb=finishColor;
+          ${officePanes}
+          finishColor=diffuseColor.rgb*(.66+finishColor*1.96);
+          diffuseColor.rgb=vec3(1.);
+          finishMetal=.24;finishRough=mix(.49,.197,polished);
+          trimLight=paneLight*(.71+trimFinish.rgb*1.77);
         }else if(trimStyle==${VENT}.){
           float slat=trimGap(trimFace.y/.157,.19);
           finishColor*=mix(.35,1.,slat);
           finishMetal=.39;finishRough=.49;
+        }else if(trimStyle==${RAIL}.){
+          float post=trimGap(trimFace.x/1.41,.019);
+          float glass=post*(1.-smoothstep(.91,.944,trimUV.y))*(1.-trimFace.z);
+          finishColor=mix(vec3(.35,.404,.42),finishColor,glass);
+          finishMetal=.6-.24*glass;finishRough=.31-.14*glass;
+          trimLight=trimReflection(0.)*glass*.53;
         }else if(trimStyle==${GLAZING}.){
           finishColor*=.53+.47*smoothstep(.12,1.6,trimPoint.y);
           finishMetal=.43;finishRough=.134;
@@ -218,11 +248,134 @@ function elevations(b,put,visit,back=false){
   }
 }
 
+// Three approach streets have distinct silhouettes. A recessed service floor
+// encloses existing roof plant. All offsets are in lot space above retail.
+function landmarkTower(b,put,style){
+  const {w,d,h}=b,blue=style==='lagoon',gold=style==='copper';
+  const trim=blue?0xeee9da:gold?0xc09251:0xd2c5aa;
+  const glazing=blue?0x497e97:gold?0x795637:0x19434d;
+  const seam=blue?0x1b3847:gold?0x44342e:0x102629;
+  const step=3.4;
+  function slab(y,width,depth,c,thick=.33,x=0,z=0){
+    put(x,y,z,width,thick,depth,c,ALLOY)
+  }
+  // A storey-high recessed shadow line makes the occupied floors above
+  // the terrace float behind the perimeter structure.
+  put(0,h+2.2,0,w*.76,4.5,d*.72,seam,VENT);
+  slab(h+.23,w+1.18,d+1.18,trim,.63);
+  slab(h+4.46,w*.946,d*.942,trim,.51);
+  for(const s of [-1,1])for(const t of [-1,1]){
+    put(.42*s*w,h+2.25,.42*t*d,.86,4.54,.86,trim);
+    put(.396*s*w,h+2.25,.42*t*d,.24,4.54,.9,seam,ALLOY);
+  }
+  const levels=blue?[6,5]:gold?[4,3,2]:[4,2];
+  let base=h+4.54;
+  for(const [k,count] of levels.entries()){
+    const x=blue?w*.059*k:0,z=blue?-d*.043*k:0;
+    const width=w*(.91-k*(gold?.185:.159)),depth=d*(.893-k*.162),rise=count*step;
+    const end=base+rise;
+    put(x,base+rise/2,z,width,rise,depth,glazing,CURTAIN);
+    // The hotel alternates pale cantilevers and dark spandrels beneath a
+    // glazed lantern. Its set-back top is framed on all four sides.
+    if(blue&&k===0||style==='harbor'){
+      for(let i=1;i<=count;i++){
+        slab(base+i*step-.41,width+.28,depth+.28,seam,.73,x,z);
+        slab(base+i*step,width+1.15,depth+1.15,trim,.27,x,z);
+      }
+    }
+    const fins=gold?9:4;
+    for(const s of [-1,1])for(let j=0;j<fins;j++){
+      const u=gold?(j/(fins-1)-.5)*.96:[-.48,-.427,.427,.48][j];
+      const over=gold?.8+1.04*(1-Math.abs(u)*2):.52;
+      const breadth=gold?.35:blue?.64:.27;
+      put(x+u*width,base+rise*.5,z+s*depth*.5,breadth,rise+over,1.64,trim,ALLOY);
+      put(x+s*width*.5,base+rise*.5,z+u*depth,1.64,rise+over,breadth,trim,ALLOY);
+    }
+    slab(end+.12,width+1.73,depth+1.73,trim,.6,x,z);
+    slab(end+.57,width+.56,depth+.56,seam,.36,x,z);
+    base=end+.62;
+  }
+  put(0,base+1.09,0,w*.39,2.25,d*.38,seam,VENT);
+  slab(base+2.23,w*.412,d*.404,trim,.27);
+  if(gold||blue){
+    put(0,base+5.2,0,.49,6.1,.49,steel,ALLOY);
+    put(0,base+10,0,.119,4.4,.119,steel,ALLOY);
+    put(0,base+12.1,0,.29,.26,.29,0xff5731,LIGHT);
+  }
+  for(const back of [false,true])elevations(b,put,(part,span,axis)=>{
+    const start=blue?24.9:8.1,length=h-start;
+    if(blue||gold){
+      const width=span*(blue?.81:.72);
+      part(0,start+length*.5,.147,width,length,.56,glazing,CURTAIN);
+      if(blue)for(let i=1;i<15;i++){
+        const y=start+i*step;
+        part(0,y-.31,.4,width,.76,.28,seam,ALLOY);
+        part(0,y+.076,.49,width+.54,.19,1.13,trim,ALLOY);
+      }
+      if(gold)for(let i=-4;i<=4;i++){
+        part(i*width*.104,start+length*.5,.47,.28,length,.87,trim,ALLOY,0,0,.38);
+      }
+    }
+    for(const s of [-1,1]){
+      const u=s*span*.429;
+      part(u,(4.94+h)*.5,.18,span*.073,h-4.94,.71,seam,VENT);
+      for(const sign of [-1,1])part(u+sign*.026*span,(4.94+h)*.5,.54,.53,h-4.94,1.34,trim,STONE);
+    }
+    // Recessed glass windscreen and planted edge of the sky deck.
+    part(0,h+.89,.07,span-.56,.98,.18,glazing,GLAZING);
+    part(0,h+1.42,.07,span-.41,.13,.22,trim,ALLOY);
+    part(0,h+.75,.19,span*.77,1.39,.16,0xdfefa3,GARDEN);
+    if(!blue&&!gold&&axis){
+      for(let i=0;i<5;i++){
+        const y=11.32+i*13.6;
+        part(0,y,.57,span*.784,.42,1.58,trim);
+        part(0,y+.55,1.23,span*.775,.96,.14,glazing,GLAZING);
+        part(0,y+.48,1.32,span*.59,.92,.13,0xb4d28a,GARDEN);
+      }
+    }
+  },back);
+}
+
+// The upper floors of the two low venues step back from the marquee. The
+// glass restaurant and sun screens stay clear of playable doors and sightlines.
+function roofTerrace(b,put){
+  const {h,w,d,venue}=b,club=venue==='rio';
+  const trim=club?0xdf996e:0xebe1d2,metal=club?0x572941:0x284854;
+  const top=h+5.22;
+  put(0,h+2.13,0,.714*w,4.47,.697*d,club?0x613d51:0x345562,CURTAIN);
+  put(0,h+4.37,0,w*.795,.53,d*.786,trim,PLASTER);
+  put(0,h+4.79,0,w*.73,.44,d*.704,metal,VENT);
+  put(0,top,0,w*.753,.43,d*.735,trim,STONE);
+  for(const s of [-1,1])for(const t of [-1,1]){
+    put(s*w*.36,h+2.2,t*d*.351,.87,4.57,.84,metal,ALLOY);
+  }
+  elevations(b,put,(part,span,axis)=>{
+    const depth=(axis?w:d)*.5;
+    part(0,h+.27,.11,span+.45,.3,.91,trim);
+    part(0,h+1.01,-.26,span-.62,1.19,.15,metal,GLAZING);
+    part(0,h+1.64,-.26,span-.48,.114,.22,trim,ALLOY);
+    for(const side of [-1,1]){
+      const x=span*.303*side;
+      part(x,h+.55,-.16,.283*span,.53,1.03,metal,ALLOY);
+      part(x,h+.84,.346,.28*span,1.18,.203,0xf0eead,GARDEN);
+      for(let j=0;j<6;j++){
+        const u=x-side*(.63*j+.29);
+        part(u,h+2.18,-depth*.284,.188,4.34,1.24,trim,ALLOY,0,0,side*.43);
+      }
+    }
+    part(0,h+4.21,-depth*.225,span*.76,.115,.113,club?0xff9189:brass,club?LIGHT:ALLOY);
+  });
+}
+
 // Towers keep their silhouettes beyond the street furniture fade. Stagger the
 // roof decks in whole floors and carry a subset of the piers to the crown.
 function skyline(b,put){
   const {w,d,h,kind,seed,stone,glass,metal}=b;
+  if(b.annex)return annexBase(b,put);
   if(h<29)return;
+  if(b.venue==='hotel')return landmarkTower(b,put,'lagoon');
+  if(b.x===-39.5&&b.z===85.5)return landmarkTower(b,put,'copper');
+  if(b.x===85.5&&b.z===85.5)return landmarkTower(b,put,'harbor');
   const floors=Math.max(2,Math.round(h*(.053+(seed%5)*.019)));
   const lift=3.4*floors;
   const drum=(x,y,z,width,height,depth,c,finish)=>put(x,y,z,width,height,depth,c,finish,0,0,true);
@@ -311,11 +464,25 @@ function skyline(b,put){
   });
 }
 
+function annexBase(b,put){
+  const {w,d,h,metal,stone}=b;
+  highrise(b.annex,h+2.37,put);
+  put(0,h+1.08,0,w*.89,2.21,d*.9,metal,VENT);
+  put(0,h+2.15,0,w*.92,.36,d*.932,stone);
+  put(0,h+2.37,0,w*.90,.12,d*.913,0xac9e87,STONE);
+  for(const back of [false,true])elevations(b,put,(part,span,axis)=>{
+    const out=-(axis?w:d)*.055;
+    part(0,h+2.85,out,span*.894,1.01,.23,ink,RAIL);
+    part((back?-1:1)*span*.15,h+2.49,out+.147,span*.49,.89,.122,0xdbe29c,GARDEN);
+  },back)
+}
+
 // Commercial podiums and mid-rise apartments. Existing balcony slabs run
 // only along Z-facing walls, starting 3.3 m above the retail level.
 function frontage(b,put){
   const {w,d,h,kind,seed,stone,glass,metal,residential}=b;
-  if(h<29){
+  if(b.venue&&h<29)roofTerrace(b,put);
+  else if(!b.annex&&h<29){
     const deck=2.01+((seed>>>4)%4)*.59;
     const offset=(seed%3-1)*w*.072;
     const width=w*(.59+((seed>>>5)%3)*.087);
@@ -492,7 +659,8 @@ function towers(world){
     if(x===85.5&&z===85.5)kind=3;
     const frontZ=streetSign(z),billboard=billboards.has(address(x,z+frontZ*(d*.5+.16)));
     const venue=world.venues?.find(v=>v.x===x&&v.z===z)?.id;
-    buildings.push({x,z,w,d,h,kind,seed,venue,billboard,stone:pick(limestone,seed>>>4),glass:pick(azure,seed>>>8),
+    const annex=sites.find(site=>site.x===x&&site.z===z);
+    buildings.push({x,z,w,d,h,kind,seed,venue,billboard,annex,stone:pick(limestone,seed>>>4),glass:pick(azure,seed>>>8),
       metal:pick(mullions,seed>>>6),frontX:streetSign(x),frontZ,residential:main[7]===6,plans:[]});
   }
   return buildings;
@@ -519,7 +687,7 @@ export function architecture(scene,w,maps){
       const layer=tiers[i];
       let changed=false;
       for(const b of buildings){
-        if(i===0&&b.h<29)continue;
+        if(i===0&&b.h<29&&!b.annex)continue;
         // Test the footprint instead of the lot centre to keep wide
         // storefronts stable while running along the pavement.
         const dx=Math.max(0,Math.abs(x-b.x)-b.w*.5);

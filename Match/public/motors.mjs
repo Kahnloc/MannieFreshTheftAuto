@@ -3,6 +3,7 @@ import {mergeGeometries} from './lib/BufferGeometryUtils.js';
 import {fleet,isBike} from './city.mjs';
 import {bikePose,chassis,road} from './vehicle-dynamics.mjs';
 import {createWear,motorEffects} from './damage.mjs';
+import {cityTrim,trafficShader} from './coachwork.mjs';
 import {damageStage} from './sim.mjs';
 
 // Bake the scene hierarchy into vehicle space once, for both the Unreal
@@ -38,6 +39,9 @@ export function fittedMotor(source,t){
     mesh.name=node.name;mesh.userData.axle=axle;
     output.add(mesh);
   });
+  // The fitted traffic meshes share exact metre-space pivots across
+  // detail levels. A second fit would distort the tyres after reduction.
+  if(t<9&&output.children[0]?.material.name==='MAT_Motor')return output;
   bounds.getCenter(mid);bounds.getSize(size);
   matrix.makeScale(meta[5]/size.x,meta[7]/size.y,meta[6]/size.z);
   matrix.multiply(new T.Matrix4().makeTranslation(-mid.x,-bounds.min.y,-mid.z));
@@ -75,12 +79,12 @@ function releaseDetail(o){
 const prototypes=new WeakMap();
 const paintColors=[
   [0xa21429,0x1e3b68,0xcac9bf,0x282e3b,0x12464c],
-  [0x202633,0x6d1621,0xe8e3d9,0x184352,0x373b34],
+  [0x234956,0x6d1621,0xe8e3d9,0x184352,0x373b34],
   [0xffb607],
-  [0x228ee0,0xe83919,0xffac14,0x242b31,0xeeeae2,0x86c335],
-  [0x184887,0x7c1c13,0x576666,0xdad9d1,0x24343e],
+  [0x18bdea,0xe83919,0xffac14,0x242b31,0xeeeae2,0x86c335],
+  [0x1a51ac,0x7c1c13,0x576666,0xdad9d1,0x24343e],
   [0xeeeae2,0xdddeda,0x788786,0xe3e5dd],
-  [0xc41224,0xb0b0af,0xeea01a,0x2f63ae,0x2e333a],null,null,
+  [0xd52d22,0xb0b0af,0xeea01a,0x2f63ae,0x2e333a],null,null,
   [0x29323f],[0xe51a0d]
 ];
 let registration;
@@ -106,12 +110,20 @@ function tags(){
 
 function plate(fitted,t){
   // Trace the actual tailgate, keeping the plate snug to the panel.
-  const y=[.609,1.011,.59,.625,1.033,.65,.842][t];
+  const y=[.624,.999,.757,.494,1.021,.828,.592][t];
   const ray=new T.Raycaster(new T.Vector3(0,y,-4),new T.Vector3(0,0,1),0,3);
   const hit=ray.intersectObjects(fitted.children,false)[0];
   if(!hit)return;
+  // Use the foremost lip of the recess, so the bumper cannot hide
+  // the lower half of a plate on the hatchback or pickup.
+  let edge=hit.point.z;
+  for(const dy of [-.064,.064]){
+    ray.ray.origin.y=y+dy;
+    const lip=ray.intersectObjects(fitted.children,false)[0];
+    if(lip)edge=Math.min(edge,lip.point.z)
+  }
   const plate=new T.PlaneGeometry(.462,.126).rotateY(Math.PI);
-  plate.translate(0,y,hit.point.z-.009);
+  plate.translate(0,y,edge-.009);
   const m=new T.MeshStandardMaterial();m.name='registration';
   fitted.add(new T.Mesh(plate,m));
 }
@@ -127,6 +139,10 @@ function prepareGeometry(mesh){
   if(name==='registration'||name==='plate')mode=5;
   if(name==='sign_glow')mode=6;
   if(/^lamp_red/.test(name))mode=7;
+  if(name==='MAT_Motor'){
+    mode=mesh.userData.axle?11:10;metal=.23;rough=.41;
+    if(m.map)m.map.anisotropy=4;
+  }
   if(/^(scarlet|garnet|racing)$/.test(name))mode=8;
   if(/^(tire|rubber)/.test(name)){metal=.066;rough=.74;color.set(0x191b1c)}
   if(/^(rim_paint|rim_machined|metal$)/.test(name)){metal=.77;rough=.243;color.set(name==='rim_paint'?0x747981:0xc3c3c5)}
@@ -157,7 +173,7 @@ function prepareGeometry(mesh){
 function prepareModel(source,t){
   if(prototypes.has(source))return prototypes.get(source);
   const fitted=fittedMotor(source,t);
-  if(t>0&&t<7)plate(fitted,t);
+  if(t<7)plate(fitted,t);
   const sections=new Map();
   for(const mesh of fitted.children){
     const m=mesh.material,axle=mesh.userData.axle||'';
@@ -204,8 +220,10 @@ function finish(section,control,coated){
     metalnessMap:texture?.metalnessMap??null,roughnessMap:texture?.roughnessMap??null
   });
   if(coated){m.clearcoat=.84;m.clearcoatRoughness=.134}
+  const city=control.fleetSlot!==undefined&&texture?.name==='MAT_Motor';
+  if(city)m.side=T.DoubleSide;
   const reflectCity=!!control.portSol.value&&(coated||glass);
-  m.customProgramCacheKey=()=> (reflectCity?'probe-':'')+(glass?'city-window':coated?'city-lacquer':'city-shell');
+  m.customProgramCacheKey=()=> (city?'traffic-':'')+(reflectCity?'probe-':'')+(glass?'city-window':coated?'city-lacquer':'city-shell');
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,control);
     shader.vertexShader='attribute vec3 finish; flat varying vec3 surface; varying vec2 serialUV; varying vec3 pointOnCar;\n'+
@@ -221,6 +239,7 @@ function finish(section,control,coated){
       varying vec2 serialUV;
       varying vec3 pointOnCar;
     `+shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+      vec4 layer=vec4(0.);
       float glazing=`+(glass?'1.':'0.')+`;
       metalnessFactor*=surface.x;
       roughnessFactor*=surface.y;
@@ -244,11 +263,32 @@ function finish(section,control,coated){
         diffuseColor.rgb*=.14;metalnessFactor*=.36;roughnessFactor=.94;
       }
     `);
+    if(city)shader.fragmentShader=trafficShader+shader.fragmentShader
+      .replace('if(scorched){',`
+        if(surface.z==10.){
+          TrafficFinish skin=streetFinish(pointOnCar,diffuseColor.rgb,paint);
+          diffuseColor.rgb=skin.colour;
+          layer=skin.layer;
+          glazing=layer.y;
+          float chrome=smoothstep(.22,.52,min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)))*(1.-layer.x);
+          metalnessFactor=mix(mix(.19,.58,layer.x),.75,chrome);
+          roughnessFactor=mix(mix(.45,.216,layer.x),.19,chrome);
+          metalnessFactor=mix(metalnessFactor,.32,glazing);
+          roughnessFactor=mix(roughnessFactor,.124,glazing);
+          totalEmissiveRadiance+=vec3(.65,.002,.001)*brakeGlow*layer.z+vec3(.91,1.09,1.33)*layer.w;
+        }
+        if(surface.z==11.){
+          float rim=smoothstep(.013,.107,max(diffuseColor.r,diffuseColor.g));
+          diffuseColor.rgb+=vec3(.025,.027,.031)*rim;
+          metalnessFactor=mix(.04,.74,rim);
+          roughnessFactor=mix(.74,.245,rim);
+        }
+        if(scorched){`);
     // The city panorama is captured once in the asset build. Shift the
     // reflected direction within a local street block as each car moves.
     // Use surface roughness to filter fine detail at the grazing angle.
     if(reflectCity)shader.fragmentShader='uniform sampler2D portSol;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
-      float clearFilm=max(glazing,float(surface.z==1.||surface.z==8.));
+      float clearFilm=max(max(glazing,layer.x),float(surface.z==1.||surface.z==8.));
       if(clearFilm>0.&&!scorched){
         vec3 incident=normalize(vViewPosition);
         vec3 reflected=inverseTransformDirection(reflect(-incident,normal),viewMatrix);
@@ -259,10 +299,10 @@ function finish(section,control,coated){
         vec3 offset=vec3(sin(pt.x*.05026548)*.32,.003*pt.y,sin(pt.z*.05026548)*.32);
         vec3 dir=normalize(reflected+offset);
         vec2 uv=vec2(atan(dir.z,dir.x)*.15915494+.5,asin(clamp(dir.y,-1.,1.))*.31830989+.5);
-        float lod=clamp(roughnessFactor*6.+.045*length(vViewPosition)-.35,.45,4.8);
+        float lod=clamp(roughnessFactor*6.+layer.y*.71+.045*length(vViewPosition)-.35,.45,4.8);
         vec3 probe=textureLod(portSol,uv,lod).rgb;
         probe=min(vec3(3.),.785*probe/max(vec3(.04),1.-probe));
-        float amount=fresnel*mix(.94,2.85,glazing)*(1.-smoothstep(.21,.67,roughnessFactor));
+        float amount=fresnel*mix(.94,mix(2.85,1.4,layer.y),glazing)*(1.-smoothstep(.21,.67,roughnessFactor));
         outgoingLight=mix(outgoingLight,probe*vec3(.86,.94,1.),min(.63,amount));
       }
       #include <opaque_fragment>
@@ -270,7 +310,7 @@ function finish(section,control,coated){
     // Keep the varnish on painted panels. Local coordinates keep the very
     // fine grain attached to the car as it moves. Fade it out before aliasing.
     if(coated)shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`
-      float bodyCoat = float(surface.z==1. || surface.z==8.);
+      float bodyCoat = max(layer.x,float(surface.z==1. || surface.z==8.));
       float dust = (1.-smoothstep(.1,.53,pointOnCar.y))*.17;
       float detailFade = 1.-smoothstep(.001,.006,max(length(dFdx(pointOnCar)),length(dFdy(pointOnCar))));
       vec3 fleck = fract(floor(pointOnCar*250.)*vec3(.1031,.103,.0973));
@@ -288,14 +328,15 @@ function finish(section,control,coated){
   return m;
 }
 
-function buildGear(o,source,t,index,color,probe){
+function buildGear(o,source,t,index,color,probe,mobile){
   const model=prepareModel(source,t),parts=new T.Group(),body=new T.Group();
   const wheels=[],panels=[],materials=new Map();
   const control={portSol:{value:probe},paint:{value:color},brakeGlow:{value:.31},tagMap:{value:tags()},tag:{value:1+index%15},
     cab:{value:t===2},scorched:{value:false}};
+  if(t<9)Object.assign(control,cityTrim(t));
   function add(group,section){
-    const key=section.glass?'glass':section.texture?.uuid||(group===body?'body':'hub');
-    if(!materials.has(key))materials.set(key,finish(section,control,t>=9&&group===body&&!section.glass));
+    const key=(group===body?'body':'hub')+(section.glass?'glass':section.texture?.uuid||'');
+    if(!materials.has(key))materials.set(key,finish(section,control,(t>=9||!mobile)&&group===body&&!section.glass));
     const child=new T.Mesh(section.geo,materials.get(key));
     child.receiveShadow=true;child.castShadow=!section.glass;
     group.add(child);return child;
@@ -322,19 +363,22 @@ function buildGear(o,source,t,index,color,probe){
 const lowMaterials=new WeakMap();
 const wreckMetal=new T.MeshStandardMaterial({color:0x221d1b,roughness:.88,metalness:.18});
 function lowFinish(original,color,t){
-  if(isBike(t)||t===2||t===5||original.vertexColors)return original;
+  if(original.name!=='MAT_Traffic')return original;
   if(!lowMaterials.has(original))lowMaterials.set(original,new Map());
   const palette=lowMaterials.get(original);
   if(palette.has(color))return palette.get(color);
   const m=original.clone();
+  m.roughness=.43;
   m.onBeforeCompile=shader=>{
-    shader.uniforms.carColor={value:color};
-    shader.fragmentShader='uniform vec3 carColor;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      vec3 c=diffuseColor.rgb;
-      float peak=max(c.x,max(c.y,c.z));
-      float saturation=peak-min(c.x,min(c.y,c.z));
-      diffuseColor.rgb=mix(c,carColor*clamp(.54+peak,.32,1.24),smoothstep(.015,.092,saturation));
-    `);
+    Object.assign(shader.uniforms,cityTrim(t),{carColor:{value:color}});
+    shader.vertexShader='varying vec3 vehiclePos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvehiclePos=position;');
+    shader.fragmentShader=trafficShader+'varying vec3 vehiclePos; uniform vec3 carColor;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        TrafficFinish skin=streetFinish(vehiclePos,diffuseColor.rgb,carColor);
+        diffuseColor.rgb=skin.colour;
+        vec4 layer=skin.layer;
+        totalEmissiveRadiance+=vec3(.56,.7,.85)*layer.w+vec3(.24,.002,.001)*layer.z;`);
   };
   palette.set(color,m);return m;
 }
@@ -390,7 +434,7 @@ export function rollVehicle(o,state,dt,distance,models,index){
   if(data.scars&&!stage&&state.hp===fleet[t][8])releaseVehicle(o);
   const hits=data.impacts;
   if(near){
-    const gear=data.gear??=buildGear(o,source,t,index,color,models.probe);
+    const gear=data.gear??=buildGear(o,source,t,index,color,models.probe,models.mobile);
     const {body,panels,control}=gear;
     const rock=state.skid?Math.sin(state.skid*.24)*Math.min(1,state.skid/18):0;
     const bike=isBike(t),seat=bike?bikePose(state):null;
@@ -425,4 +469,3 @@ export function rollVehicle(o,state,dt,distance,models,index){
   }
   if(hits)hits.length=0;
 }
-

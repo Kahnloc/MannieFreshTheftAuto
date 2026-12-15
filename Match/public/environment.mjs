@@ -4,7 +4,7 @@ import {propSizes,fit} from './objects.mjs';
 import {datePalm,treeCards} from './grove.mjs';
 import {coast} from './coast.mjs';
 import {retail as shopWindows} from './retail.mjs';
-import {offices} from './glazing.mjs';
+import {offices,utils} from './glazing.mjs';
 import {shadeTree} from './canopy.mjs';
 import {pavement,roadHeader,roadWear,roadFinish} from './pavement.mjs';
 const repeat=t=>{t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;return t};
@@ -59,7 +59,7 @@ export async function daylight(scene,renderer,w,mobile=false){
     for(let i=0;i<d.length;i++)if(d[i]>limit)d[i]=limit;
   }
   await finishes;
-  coast(scene,sky,cement);
+  coast(scene,sky,cement,mobile);
   scene.environment=env;scene.environmentIntensity=.62;
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
   return {...interior,asphalt,normals,paver,cement,facade,env,branch,leaves,alpha,patch,palmBark,shops,homes,
@@ -72,19 +72,14 @@ const common=`
   flat varying vec3 midpoint;
   flat varying vec3 dims;
 `;
-const utils=`
-  float rand2(vec2 p){
-    vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
-    q+=dot(q,q.yzx+19.19);
-    return fract((q.x+q.y)*q.z);
-  }
-  vec2 pano(vec3 dir){return vec2(atan(dir.z,dir.x)*.15915494+.5,asin(clamp(dir.y,-1.,1.))*.31830989+.5);}
-`;
 const surfaces={
   ...pavement,
   8:`
     vec2 sea=wp.xz;
     float off=max(abs(sea.x)-750.,abs(sea.y)-(sea.y>0.?1060.:1000.));
+    // Keep the ocean out of the paved island even at steep viewing angles
+    // where the depth buffer cannot resolve the two large, close surfaces.
+    if(off<-.6)discard;
     vec2 wind=vec2(shoreTime*.032,shoreTime*.085);
     vec2 ripple=texture2D(asphaltMap,sea*vec2(.035,.23)+wind).rg;
     vec2 chop=texture2D(asphaltMap,sea.yx*vec2(.058,.014)-wind*.73).gr;
@@ -220,7 +215,8 @@ export function streetProps(scene,w,models,maps,renderer){
     });
     for(const src of sources){
     const mesh=new T.InstancedMesh(src.geometry,src.material,rows.length);
-    mesh.receiveShadow=src!==card;mesh.castShadow=src!==card&&key!=='cover';mesh.frustumCulled=false;
+    mesh.receiveShadow=src!==card;mesh.castShadow=src!==card&&key!=='cover'&&(!models.mobile||tree);mesh.frustumCulled=false;
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     if(key==='pink'){
       mesh.material.side=T.DoubleSide;mesh.material.color.set(0xcdb681);
       mesh.material.roughness=1;
@@ -245,7 +241,10 @@ export function streetProps(scene,w,models,maps,renderer){
           if(hit)moving.push({r,mesh,i,hit,base:w.furniture[r.id]});
           mesh.setMatrixAt(i++,r.matrix)
         }
-        mesh.count=i;mesh.instanceMatrix.needsUpdate=true
+        mesh.count=i;
+        const matrices=mesh.instanceMatrix;
+        matrices.clearUpdateRanges();
+        if(i){matrices.addUpdateRange(0,i*16);matrices.needsUpdate=true}
       }
     }
     // Only update visible, unsettled instances. Match time also places a
@@ -263,7 +262,9 @@ export function streetProps(scene,w,models,maps,renderer){
       scratch.position.y+=r.y+Math.abs(Math.sin(tilt*Math.PI/2))*propSizes[base.key][0]*.5+
         (pole?0:bounce*.43+Math.max(0,-Math.cos(tilt*Math.PI/2))*propSizes[base.key][1]);
       scratch.rotateY(r.a);scratch.scale.setScalar(r.s);scratch.updateMatrix();
-      mesh.setMatrixAt(i,scratch.matrix);mesh.instanceMatrix.needsUpdate=true;
+      mesh.setMatrixAt(i,scratch.matrix);
+      const matrices=mesh.instanceMatrix;
+      matrices.clearUpdateRanges();matrices.addUpdateRange(0,mesh.count*16);matrices.needsUpdate=true;
       if(t===1)moving.splice(j,1)
     }
   }

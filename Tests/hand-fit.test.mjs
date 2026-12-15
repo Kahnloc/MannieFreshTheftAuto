@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from '../Match/public/lib/three.js';
 import {GLTFLoader} from '../Match/public/lib/GLTFLoader.js';
-import {newBody,pose,poseHands} from '../Match/public/actors.mjs';
+import {newBody,pose,poseHands,rest} from '../Match/public/actors.mjs';
 import {blaster} from '../Match/public/objects.mjs';
 import {cameraSleeves} from '../Match/public/cast.mjs';
 import {frameView} from '../Match/public/view-rig.mjs';
@@ -18,6 +18,22 @@ function character(geo=new T.BufferGeometry()){
 function compare(actual,expected,context){
   for(let j=0;j<16;j++)assert(Math.abs(actual.elements[j]-expected.elements[j])<1e-6,context)
 }
+test('compact poses keep both forearms outside the street cast shirts',()=>{
+  const body=character(),bones=body.skeleton.bones;
+  const local=k=>bones[k].position.clone().sub(bones[0].position)
+    .applyQuaternion(bones[0].quaternion.clone().invert()).add(rest[0]);
+  for(const slot of [0,9]){
+    const gun=blaster(slot,new T.Group()).clone();
+    for(const pitch of [-.91,-.64,-.30,0,.5]){
+      pose(body,{gun,pitch});
+      for(const j of [3,9]){
+        const middle=local(j).lerp(local(j+1),.5);
+        assert(middle.z>.12,gear[slot][0]+' forearm reaches the torso at '+pitch);
+        assert(local(j+1).z>.20);
+      }
+    }
+  }
+});
 test('both rigs keep their own contacts across movement, aim and reloads',()=>{
   const first=character(),world=character();
   const moves=[{}, {pitch:1.08,speed:7,phase:2.4,strafe:-1,recoil:.7},

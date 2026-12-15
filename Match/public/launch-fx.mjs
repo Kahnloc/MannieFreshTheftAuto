@@ -2,6 +2,7 @@
 // Two fixed-size instanced passes. Smoke survives the snapshot that removes
 // the projectile. Additive light and embers never write to the depth buffer.
 import * as T from './lib/three.js';
+import {tracks} from './prop-motion.mjs';
 const V=T.Vector3,tau=2*Math.PI,rand=Math.random;
 const vertex=`
   attribute vec3 centre,direction;
@@ -131,6 +132,42 @@ export function launchEffects(scene,camera,tile,mobile=false){
     const mid=p.clone().addScaledVector(axis,span*.5);
     light.spawn(mid,color,width,life,alpha,1).axis.copy(axis).multiplyScalar(span)
   }
+  // Fireballs, glare, streaks and haze share the two existing draw calls.
+  // Vary the silhouette with each event. Shorter pulses leave less bloom
+  // in the centre of the screen during sustained fire.
+  function flare(event,p,axis){
+    if(event.confirmed)return;
+    const k=event.gun,[,,,,width,reach,life,bits]=tracks[k];
+    const dist=camera.position.distanceTo(p);
+    const hue=event.electric?ice:k===3||k===9||k===5?orange:amber;
+    const size=width*(.87+.22*rand()),time=.042+size*.081;
+    const start=p.clone().addScaledVector(axis,size*.11);
+    light.spawn(start,hue,size*1.39,time,.91,2);
+    light.spawn(start,white,size*.55,time*.8,.91);
+    if(dist>42)return;
+    const run=reach*(.78+.33*rand());
+    jet(start,axis,run,size*.35,hue,time,.88);
+    const right=new V(-axis.z,0,axis.x);
+    if(right.lengthSq()<.0001)right.set(1,0,0);
+    right.normalize();
+    const up=new V().crossVectors(right,axis);
+    const twist=rand()*tau,spokes=(mobile?2:3)+(k===3||k===9?2:0);
+    for(let j=0;j<spokes;j++){
+      const a=twist+j*tau/spokes;
+      const v=axis.clone().multiplyScalar(.45+.42*rand())
+        .addScaledVector(right,.57*Math.cos(a)).addScaledVector(up,.57*Math.sin(a)).normalize();
+      jet(start,v,run*(.28+.47*rand()),size*.123,hue,time*(.67+.31*rand()),.88)
+    }
+    if(k===5||k===6)return;
+    for(let i=0;i<count(bits);i++){
+      const v=new V(jitter(),jitter(),jitter()).multiplyScalar(2).addScaledVector(axis,1+rand()*3);
+      light.spawn(start,i%2?hue:white,.006+.004*rand(),time+.08*rand(),.85,1,v,6,3).stretch=.013
+    }
+    for(let i=0;i<(mobile?1:2);i++){
+      const drift=new V(.22*jitter(),.22+rand()*.29,.23*jitter()).addScaledVector(axis,.37+.48*rand());
+      smoke(start,steel,size*.67,life,.22,drift,2.1,false,.018+i*.043)
+    }
+  }
   function fire(event,p,axis){
     const rocket=event.gun===5,electric=event.electric;
     const key=event.id+'/'+event.serial;
@@ -143,6 +180,7 @@ export function launchEffects(scene,camera,tile,mobile=false){
       trails.set(event.projectile,{last:start.clone(),at:clock,step:0})
     }
     if(event.confirmed)return;
+    flare(event,p,axis);
     const size=rocket?1:.78,tone=electric?ice:rocket?orange:amber;
     light.spawn(p,tone,.73*size,.116,.89,2);
     light.spawn(p,white,.29*size,.087,1);
@@ -257,5 +295,5 @@ export function launchEffects(scene,camera,tile,mobile=false){
     for(const [key,f] of trails)if(clock-f.at>.27)trails.delete(key);
     cloud.draw(dt);light.draw(dt)
   }
-  return {fire,flight,burst,update}
+  return {fire,flare,flight,burst,update}
 }

@@ -5,6 +5,7 @@ import {rollVehicle,vehicleImpact,releaseVehicle} from './motors.mjs';
 import {bikePose,chassis} from './vehicle-dynamics.mjs';
 import {facing,recovery} from './crashes.mjs';
 import {tyreTracks} from './drive-feedback.mjs';
+import {gesture,exchange} from './prop-motion.mjs';
 import {actionEffects} from './effects.mjs';
 import {blaster,piece,propSizes,fit,detailFinish} from './objects.mjs';
 import {feel,reloadCycle,arcGuide} from './handling.mjs';
@@ -20,6 +21,7 @@ import {terrace} from './terrace.mjs';
 import {plaza} from './plaza.mjs';
 import {strand} from './strand.mjs';
 import {optics} from './optics.mjs';
+import {MobileResolution,mobileRatio} from './mobile-render.mjs';
 import {architecture as skyline} from './architecture.mjs';
 import {interiors} from './interiors.mjs';
 import {architecture,daylight,streetProps} from './environment.mjs';
@@ -55,31 +57,71 @@ export async function renderCity(canvas,w,mobile=false){
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const bounce=new T.DirectionalLight(0xffe8cf,0);bounce.position.set(-3.5,3,-4);scene.add(bounce);
   const names=[...Object.keys(propSizes).filter(k=>!['oak','palm','hedge'].includes(k)),...castNames.map((_,i)=>'cast'+i),'sling','vector',...fleet.flatMap((_,i)=>i===3?[]:['motor'+i]),...fleet.map((_,i)=>'v'+i),...gear.map((_,i)=>'kit'+i)];
-  const loadList=mobile?names.filter(n=>n!=='vector'&&!/^motor[0-8]$/.test(n)):names;
-  const [maps,assets]=await Promise.all([daylight(scene,renderer,w,mobile),Promise.all(loadList.map(async n=>[n,(await loader.loadAsync((mobile&&/^(cast|kit)/.test(n)?'art/mobile/':'art/')+n+'.glb')).scene]))]);
+  const compact=/^(?:cast|kit|district|block|works|vector$|motor[0-8]$)/;
+  const [maps,assets]=await Promise.all([daylight(scene,renderer,w,mobile),Promise.all([...names,'district','block','works'].map(async n=>[n,(await loader.loadAsync((mobile&&compact.test(n)?'art/mobile/':'art/')+n+'.glb')).scene]))]);
   const models=Object.fromEntries(assets),populate=streetProps(scene,w,models,maps,renderer);
   models.probe=maps.probe;
   models.mobile=mobile;
   const updateArchitecture=skyline(scene,w,maps),expose=optics(renderer),beach=strand(scene,w,maps);
-  const indoor=interiors(scene,w,maps,mobile,hemi);
+  const indoor=interiors(scene,w,maps,mobile,hemi,models);
   const tracks=tyreTracks(scene,mobile);
   const garden=plaza(scene,w,maps,painted),shops=terrace(scene,w,maps,painted);
-  let profile=mobile?'fast':'high';
-  if(mobile)sun.shadow.mapSize.set(768,768);
-  function quality(value){
-    if(value===profile)return;
-    profile=value;resize();
-    const pixels=mobile?(value==='fast'?768:1024):value==='fast'?1024:value==='ultra'?3072:2048;
-    sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapSize.set(pixels,pixels)
+  // A mobile display can afford finer pixels without paying the desktop
+  // Ultra geometry, 4x HDR multisampling and screen-space effects costs.
+  const auto=new MobileResolution();
+  let mode=mobile?'auto':'high',profile=mobile?'fast':'high',lastWidth=0,lastHeight=0;
+  if(mobile){
+    sun.shadow.mapSize.set(1024,1024);
+    renderer.shadowMap.autoUpdate=false;
   }
-  const resize=()=>{
-    const ratio=profile==='fast'?Math.min(.83,1280/innerWidth):
-      profile==='ultra'?Math.min(Math.max(1.25,devicePixelRatio),2,2880/innerWidth):
-      Math.min(devicePixelRatio,1.5,1920/innerWidth);
-    renderer.setPixelRatio(mobile?Math.min(ratio,Math.sqrt((profile==='fast'?460000:920000)/(innerWidth*innerHeight))):ratio);
-    renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
-  };
-  addEventListener('resize',resize);resize();
+  function quality(value){
+    if(value===mode)return;
+    mode=value;
+    profile=mobile?(mode==='high'||mode==='ultra'?'high':'fast'):mode;
+    const pixels=mobile?(value==='fast'?768:value==='ultra'?1536:1024):
+      value==='fast'?1024:value==='ultra'?3072:2048;
+    if(sun.shadow.mapSize.x!==pixels){
+      sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapSize.set(pixels,pixels)
+    }
+    renderer.shadowMap.needsUpdate=true;
+    auto.reset();resize()
+  }
+  function resize(){
+    const width=Math.max(1,innerWidth),height=Math.max(1,innerHeight);
+    const ratio=mobile?mobileRatio(mode,width,height,devicePixelRatio,auto.level):
+      profile==='fast'?Math.min(.83,1280/width):
+      profile==='ultra'?Math.min(Math.max(1.25,devicePixelRatio),2,2880/width):
+      Math.min(devicePixelRatio,1.5,1920/width);
+    if(width===lastWidth&&height===lastHeight&&ratio===renderer.getPixelRatio())return;
+    lastWidth=width;lastHeight=height;
+    renderer.setDrawingBufferSize(width,height,ratio);
+    cam.aspect=width/height;cam.updateProjectionMatrix();
+    auto.reset()
+  }
+  let resizeFrame=0;
+  addEventListener('resize',()=>{
+    if(!resizeFrame)resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;resize()})
+  });
+  addEventListener('visibilitychange',()=>auto.reset());
+  canvas.addEventListener('webglcontextrestored',()=>{renderer.shadowMap.needsUpdate=true});
+  resize();
+  const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere();
+  // The mobile shadow texture contains static scenery only. Vehicles and
+  // players retain their separate contact shadows as they move.
+  let shadowX=Infinity,shadowZ=Infinity;
+  const sunOffset=new V(-85,73,68);
+  function lightStreet(){
+    if(mobile){
+      if(Math.abs(cam.position.x-shadowX)<9&&Math.abs(cam.position.z-shadowZ)<9&&
+        !renderer.shadowMap.needsUpdate)return;
+      renderer.shadowMap.needsUpdate=true;
+      scene.traverseVisible(o=>{if(o.isMesh&&!o.isInstancedMesh)o.castShadow=false});
+    }
+    shadowX=Math.round(cam.position.x/4)*4;
+    shadowZ=Math.round(cam.position.z/4)*4;
+    sun.target.position.set(shadowX,0,shadowZ);
+    sun.position.copy(sun.target.position).add(sunOffset)
+  }
   const batches=new Map(),groups=[],materials=new Map(),temp=new T.Object3D();
   for(let b of w.boxes){
     if(w.roomBoxes.has(b))continue;
@@ -108,6 +150,21 @@ export async function renderCity(canvas,w,mobile=false){
   }
   const plane=new T.PlaneGeometry();
   signs(scene,w,groups,painted);
+  // Thousands of distant signs never move. Detach out-of-range pieces
+  // instead of walking their matrices on every mobile frame.
+  let streetX=Infinity,streetY=Infinity,streetZ=Infinity;
+  function streetDetail(){
+    const p=cam.position;
+    if(mobile&&(p.x-streetX)**2+(p.y-streetY)**2+(p.z-streetZ)**2<9)return;
+    streetX=p.x;streetY=p.y;streetZ=p.z;
+    for(const [mesh,r,pt] of groups){
+      const visible=pt.distanceToSquared(p)<r*r;
+      if(mobile&&mesh.visible!==visible){
+        if(visible)scene.add(mesh);else mesh.removeFromParent()
+      }
+      mesh.visible=visible
+    }
+  }
   const signals=trafficLights(scene,w.props),street=roadside(scene,w,painted);
   const {sources:avatars,outfit}=wardrobe(models,maps,painted);
   const blobMat=new T.MeshBasicMaterial({map:painted((c,u,v)=>{
@@ -129,7 +186,7 @@ export async function renderCity(canvas,w,mobile=false){
   });
   // Bake both traffic poses once. Player and traffic use the same IK.
   function seated(t){
-    const rider=pose(newBody(avatars[0]),{ride:true,sxv:t===11,ducati:t===12});rider.updateMatrixWorld(true);rider.skeleton.update();
+    const rider=pose(newBody(avatars[0]),{ride:true,bikeType:t,sxv:t===11,ducati:t===12});rider.updateMatrixWorld(true);rider.skeleton.update();
     const bodyGeo=rider.geometry.clone(),pos=bodyGeo.attributes.position,pt=new V();
     for(let i=0;i<pos.count;i++){
       rider.getVertexPosition(i,pt);pos.setXYZ(i,pt.x,pt.y,pt.z)
@@ -137,11 +194,12 @@ export async function renderCity(canvas,w,mobile=false){
     bodyGeo.computeVertexNormals();bodyGeo.computeBoundingSphere();
     const mesh=new T.Mesh(bodyGeo,rider.material);mesh.castShadow=true;return mesh
   }
-  const riderMesh=seated(7),motard=seated(11),sport=seated(12);
+  const riders=new Map([7,8,11,12].map(t=>[t,seated(t)]));
   const cars=w.cars.map(([x,z,a,t],i)=>{
     let o=carTemplates[t].clone();o.position.set(x,.018,z);o.rotation.y=-a;
-    if(isBike(t)){o.userData.rider=(t===11?motard:t===12?sport:riderMesh).clone();o.add(o.userData.rider)}
-    scene.add(o);return o
+    if(isBike(t)){o.userData.rider=riders.get(t).clone();o.add(o.userData.rider)}
+    if(!mobile)scene.add(o);
+    return o
   });
   const gunTemplates=gear.map((_,i)=>blaster(i,models['kit'+i]));
   const drawGuide=arcGuide(document.getElementById('flight'));
@@ -169,6 +227,7 @@ export async function renderCity(canvas,w,mobile=false){
   // Shader variants depend on the number of lights, even when the effect
   // is idle. Warm the actual match variant before a second player joins.
   const fx=actionEffects(scene,cam,mobile),springs=springFX(scene);
+  const heat=new T.Color(0xffa259);
   const gunLight=new T.PointLight(0xffe6ce,0,1.2);gunLight.position.set(.39,.26,-.19);cam.add(gunLight);
   const preview=new T.Group();
   const readyBodies=avatars.map((source,i)=>{
@@ -187,12 +246,15 @@ export async function renderCity(canvas,w,mobile=false){
     r.rotation.x=-Math.PI/2;o.add(r);
     let model=gunTemplates[t].clone();model.scale.setScalar(1.42);o.add(model);
     let beam=new T.Mesh(B,m);beam.scale.set(.028,1.88,.028);beam.position.y=.94;o.add(beam);
-    o.position.set(x,y+.093,z);scene.add(o);return o
+    o.position.set(x,y+.093,z);
+    if(!mobile)scene.add(o);
+    return o
   });
   for(let [x,z,y] of w.pads){
     let pad=new T.Group();piece(pad,'1d293b',0,0,0,3.55,.16,3.55);
     for(let i=0;i<3;i++)for(let s of [-1,1])piece(pad,'3bffca',s*.48,.1,i*.72-.7,1.2,.044,.17).rotation.y=-s*.52;
     pad.position.set(x,y+.14,z);scene.add(pad)
+    if(mobile)groups.push([pad,138,pad.position])
   }
   const runners=new Map(),covers=[];
   const airShadow=blobMat.clone();airShadow.opacity=.21;
@@ -206,10 +268,11 @@ export async function renderCity(canvas,w,mobile=false){
     const label=document.createElement('div');label.className='enemy';label.textContent=p.name;
     label.appendChild(document.createElement('i'));layer.appendChild(label);
     const grenade=orb(painted);grenade.visible=false;root.add(grenade);
-    const data={root,body,shadow,grenade,recoil:0,gun:null,last:-1,label,hurt:0,down:0,side:1,pulse:0,dust:0};
+    const data={root,body,shadow,grenade,gesture:gesture(),gun:null,last:-1,label,hurt:0,down:0,side:1,pulse:0,dust:0};
     runners.set(p.id,data);return data
   }
-  let kick=0,swap=0,shake=0,land=0,wasFloor=true,headY=EYE,bob=0,ads=0,roll=0,tilt=0,nextPuff=0;
+  const motion=gesture();
+  let swap=0,shake=0,land=0,wasFloor=true,headY=EYE,bob=0,ads=0,roll=0,tilt=0,nextPuff=0;
   let punch=0,impulse=0,toss=0;
   function effect(e,self,third){
     if(e.type==='throw'&&e.id===self)toss=1;
@@ -239,16 +302,17 @@ export async function renderCity(canvas,w,mobile=false){
     if(e.type==='fire'){
       const actor=runners.get(e.id),own=e.id===self;
       if(!e.confirmed){
-        if(own)kick=1;
-        if(actor)actor.recoil=1
+        if(own)motion.trigger(e.gun,e.serial);
+        if(actor)actor.gesture.trigger(e.gun,e.serial)
       }
-      fx.flash(e,own&&!third?viewGun:actor?.gun)
+      fx.flash(e,own&&!third?viewGun:actor?.root.visible?actor.gun:null)
     }
     if(e.type==='impact'||e.type==='scatter')fx.crash(e);
     if(e.type==='boom')shake=Math.max(shake,fx.boom(e))
   }
   function draw(game,dt,time){
     const {me:p,people,third,vehicles:states,missing}=game,live=!!p;
+    if(mobile&&mode==='auto'&&live&&!document.hidden&&auto.sample(dt))resize();
     bounce.intensity=live?.18:1.12;
     if(!live){
       // Keep the vehicles at their true parking positions. Move only the
@@ -269,7 +333,7 @@ export async function renderCity(canvas,w,mobile=false){
       if(!wasFloor&&p.floor)land=.105;
       wasFloor=p.floor;land*=Math.exp(-dt*13);
       headY+=(eye(p)-p.y-headY)*Math.min(1,dt*18);
-      ads+=(p.ads-ads)*Math.min(1,dt*28);kick*=Math.exp(-dt*style.settle);shake*=Math.exp(-dt*6.5);
+      ads+=(p.ads-ads)*Math.min(1,dt*28);shake*=Math.exp(-dt*6.5);
       const a=p.a+(p.preparing?0:p.sway),aim=p.p+(p.preparing?0:p.climb);
       let dir=new V(...look(a,aim));
       const nod=(p.floor&&!car&&!p.slide?Math.sin(bob*2)*Math.min(speed,8)*.004:0)*(1-ads);
@@ -312,20 +376,22 @@ export async function renderCity(canvas,w,mobile=false){
         swap=gunId<0?0:1;gunId=p.gun;viewGun=viewModels[p.gun];arms.add(viewGun)
       }
       held.visible=!!p.preparing;viewGun.visible=!held.visible;
-      const reload=reloadCycle(p);
+      const reload=reloadCycle(p),clip=exchange(p,speed),pulse=motion.step(dt,p.gun);
       swap*=Math.exp(-dt*22);
       tilt+=(reload-tilt)*Math.min(1,dt*18);
       punch*=Math.exp(-13*dt);impulse*=Math.exp(-5.5*dt);
       const sprint=!car&&!p.duck&&p.floor?clamp((speed-5)/1.6,0,1)*(1-ads):0;
-      frameView(arms,gunId,{ads,tilt,sprint,bob,nod,swap,impulse,punch,kick,toss,
+      frameView(arms,gunId,{ads,tilt,sprint,bob,nod,swap,impulse,punch,pulse,clip,toss,
         preparing:p.preparing,underhand:p.underhand,aspect:cam.aspect});
       const nextHands=handSets[p.lookId??0];
       if(hands!==nextHands){hands.visible=false;hands=nextHands;hands.visible=true}
-      poseHands(hands,tilt,held.visible,held.visible?undefined:gunId,ads);
+      poseHands(hands,clip?.hand??tilt,held.visible,held.visible?undefined:gunId,ads);
       electrify(hands,arms.visible&&p.tersla>0,time,true);
       gunLight.color.set(p.tersla>0?0x48deff:0xffe6ce);
-      gunLight.intensity=!arms.visible?0:p.tersla>0?.68+Math.sin(time*8)*.14:.18;
+      if(!p.tersla)gunLight.color.lerp(heat,pulse.shine*.84);
+      gunLight.intensity=!arms.visible?0:(p.tersla>0?.68+Math.sin(time*8)*.14:.18)+pulse.shine*.54;
       cam.updateProjectionMatrix();cam.updateMatrixWorld();
+      if(mobile)frustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
       const previewPoint=drawGuide(p,w,states,people,cam,time,third);
       let shift='';
       if(third&&!car&&!p.down&&!tumble){
@@ -349,7 +415,11 @@ export async function renderCity(canvas,w,mobile=false){
         const biking=ride&&isBike(ride.t)&&!ride.down;
         r.root.visible=r.down<1.52&&(!own||!!view&&(third||rise<.84))&&(!ride||biking);
         r.hurt=Math.max(0,r.hurt-dt*3.4);
-        r.recoil*=Math.exp(-dt*18);
+        const shot=r.gesture.step(dt,q.gun);
+        if(mobile&&!own&&r.root.visible){
+          bounds.center.set(q.x,q.y+1,q.z);bounds.radius=2.4;
+          r.root.visible=frustum.intersectsSphere(bounds)
+        }
         if(!r.root.visible)continue;
         const saddle=biking?bikePose(ride):null;
         const target=biking?new V(ride.x+Math.sin(ride.a)*saddle.offset,.018+saddle.height,ride.z-Math.cos(ride.a)*saddle.offset):new V(q.x,q.y,q.z);
@@ -371,9 +441,9 @@ export async function renderCity(canvas,w,mobile=false){
         r.grenade.visible=!!q.preparing&&!q.down&&!ride;
         r.body.rotation.set(saddle?.pitch||0,Math.PI,biking?ride.lean*.39:0,'YXZ');
         if(biking){
-          pose(r.body,{ride:true,sxv:ride.t===11,ducati:ride.t===12});electrify(r.body,q.tersla>0,time);continue
+          pose(r.body,{ride:true,bikeType:ride.t,sxv:ride.t===11,ducati:ride.t===12});electrify(r.body,q.tersla>0,time);continue
         }
-        pose(r.body,{...poseParams(q),gun:r.gun,recoil:r.recoil,clock:time,
+        pose(r.body,{...poseParams(q),gun:r.gun,recoil:shot.back,shot,clip:exchange(q,Math.hypot(q.vx,q.vz)),clock:time,
           hurt:r.hurt,critical:r.critical,side:r.side,fallen:clamp(r.down/1.13,0,1)});
         if(r.grenade.visible){r.grenade.position.copy(r.gun.position);r.grenade.position.y-=.05}
         electrify(r.body,q.tersla>0&&!q.down,time);
@@ -392,15 +462,25 @@ export async function renderCity(canvas,w,mobile=false){
     cam.updateProjectionMatrix();populate(cam.position,profile,game.tick,dt);updateArchitecture(cam.position,profile);
     indoor(cam.position,profile,live);
     beach(cam.position,profile);garden(cam.position,profile);shops(cam.position,profile);signals(cam.position,game.tick);
-    sun.target.position.set(Math.round(cam.position.x/4)*4,0,Math.round(cam.position.z/4)*4);
-    sun.position.copy(sun.target.position).add(new V(-85,73,68));
-    for(let [mesh,r,pt] of groups)mesh.visible=pt.distanceToSquared(cam.position)<r*r;
+    streetDetail();
     street(cam.position,states,time);
     let contacts=0;
     const puff=time>=nextPuff;if(puff)nextPuff=time+.11;
     for(let i=0;i<cars.length;i++){
-      let o=cars[i],s=states[i];o.visible=Math.hypot(s.x-cam.position.x,s.z-cam.position.z)<(mobile?126:190);
-      if(!o.visible){releaseVehicle(o);continue}
+      const o=cars[i],s=states[i];
+      const distance2=(s.x-cam.position.x)**2+(s.z-cam.position.z)**2;
+      o.visible=distance2<(mobile?126:190)**2;
+      if(!o.visible){
+        if(mobile&&o.parent)o.removeFromParent();
+        if(o.userData.gear||o.userData.scars||o.userData.effects||o.userData.impacts?.length)releaseVehicle(o);
+        continue
+      }
+      if(mobile&&!o.parent)scene.add(o);
+      if(mobile&&live&&distance2>32*32){
+        bounds.center.set(s.x,1,s.z);bounds.radius=5;
+        o.visible=frustum.intersectsSphere(bounds);
+        if(!o.visible){if(o.userData.gear||o.userData.effects)releaseVehicle(o);continue}
+      }
       {
         const delta=Math.hypot(o.position.x-s.x,o.position.z-s.z);
         const blend=!live||game.viewTick!==undefined||delta>5||p.car===i?1:Math.min(1,dt*24);
@@ -438,9 +518,15 @@ export async function renderCity(canvas,w,mobile=false){
     tireShadows.count=contacts;tireShadows.instanceMatrix.needsUpdate=true;
     for(let i=0;i<loot.length;i++){
       let o=loot[i];o.visible=live&&!missing[i]&&o.position.distanceToSquared(cam.position)<6500;
+      if(mobile){
+        if(o.visible&&!o.parent)scene.add(o);
+        if(!o.visible&&o.parent)o.removeFromParent()
+      }
       if(o.visible){o.children[1].rotation.y=time*1.9;o.children[1].position.y=.89+Math.sin(time*3)*.11}
     }
-    springs.update(dt);fx.update(game.shots,dt,states);expose(scene,cam,profile,live?0:isBike(game.featured??10)?6.08:10.33)
+    springs.update(dt);fx.update(game.shots,dt,states);
+    lightStreet();
+    expose(scene,cam,mobile?'fast':profile,live?0:isBike(game.featured??10)?6.08:10.33)
   }
   return {draw,effect,quality,get fov(){return cam.fov}}
 }

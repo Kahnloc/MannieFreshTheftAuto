@@ -24,7 +24,7 @@ const wait=async (page,test,msg)=>{
     safari=await webkit.launch();
     const pages=[];
     async function enter(browser,device,width,height,name,mobile){
-      const page=await browser.newPage({...device,viewport:{width,height},deviceScaleFactor:1,isMobile:mobile,hasTouch:mobile});
+      const page=await browser.newPage({...device,viewport:{width,height},deviceScaleFactor:name==='Fold'?2.5:1,isMobile:mobile,hasTouch:mobile});
       pages.push(page);
       page.on('pageerror',e=>{errors.push(e.message);console.log(name,'error',e.message.slice(0,220))});
       page.on('console',m=>{if(m.type()==='error'&&errors.length<6){console.log(name,m.text().slice(0,320));errors.push(m.text().slice(0,150))}});
@@ -34,6 +34,7 @@ const wait=async (page,test,msg)=>{
       const message=await page.locator('#status').textContent();
       assert(!message,message);
       assert.equal(await page.locator('#touchMode').getAttribute('aria-pressed'),String(mobile));
+      assert.equal(await page.locator('#quality').inputValue(),mobile?'auto':'high');
       await page.locator('#handle').fill(name);
       await page.locator('#handle').blur();
       await page.waitForTimeout(600);
@@ -41,6 +42,10 @@ const wait=async (page,test,msg)=>{
         for(const [w,h] of [[390,738],[729,796],[842,367]]){
           await page.setViewportSize({width:w,height:h});
           await page.waitForTimeout(450);
+          await page.waitForFunction(([w,h])=>{
+            const c=document.getElementById('scene');
+            return c.width>=1.6*w&&c.height>=1.6*h&&Math.abs(c.width/c.height-w/h)<.01
+          },[w,h],{timeout:15000});
           await pin(page,'#go');
           await page.screenshot({path:'.work/menu-'+w+'.jpg',quality:88});
           await pin(page,'#chooseLook');
@@ -67,6 +72,8 @@ const wait=async (page,test,msg)=>{
     await iphone.bringToFront();
     await iphone.screenshot({path:'.work/iPhone-live.jpg',quality:87});
     await iphone.locator('[data-key=pause]').tap();
+    await iphone.locator('#renderInfo').waitFor({state:'visible'});
+    assert.match(await iphone.locator('#renderInfo').textContent(),/\d+ × \d+/);
     await iphone.screenshot({path:'.work/iPhone-pause.jpg',quality:87});
     await iphone.locator('#assist').uncheck();
     await iphone.locator('#resume').tap();

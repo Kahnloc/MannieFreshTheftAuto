@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Cruz",
+    "task": "01a2765c-c5d7-770e-8c2e-c667fb3a1d20",
+    "sha256": "7645a6af699856c31a8c44ba81ee35719731f671f56c7a5a92bbd63359b8a914"
+  },
+  {
+    "name": "Jade",
+    "task": "01a2765c-d66d-7303-90b6-fe3cc403cb36",
+    "sha256": "1d7fc981c55a913958bbabcbe499d8185013f37535c32bb02b730ce0444a4576"
+  },
+  {
+    "name": "Miles",
+    "task": "01a2765c-d32d-7457-87d9-791c0ec53dcf",
+    "sha256": "d3a0da0a97202790371ed036f20dbaa0a6ea500a8714aea1035177055ea669da"
+  },
+  {
+    "name": "Rae",
+    "task": "01a2765d-0f7d-779e-834d-3b965318d278",
+    "sha256": "5d046be9042e89226b07ab08252e285dab86b83ee3607cbd243f0bfbcd5914fb"
+  },
+  {
+    "name": "Stone",
+    "task": "01a2765c-f46f-70da-a57a-bb2ccd6d641d",
+    "sha256": "e235c151333f169b52eda5e5f1a570af67bd1475875cc427fee0f071beda373b"
+  },
+  {
+    "name": "Noa",
+    "task": "01a2765d-323f-77fa-8f46-28c4ca8d290c",
+    "sha256": "a35f2ff01b88e85db3d9fa51e4ff9d2710c2fbb85e227ac7357af90566ad5a31"
+  }
+]

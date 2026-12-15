@@ -81,6 +81,10 @@ test('each current vehicle, prop, character and held model is embedded in the re
     if(key.startsWith('motor')||key==='sling'||key==='visor'){
       assert((src.images||[]).every(i=>typeof i.bufferView==='number'));
       assert(!src.extensionsRequired?.some(name=>['KHR_texture_basisu','EXT_meshopt_compression'].includes(name)))
+    }else if(/^v[0-8]$/.test(key)){
+      assert.equal(src.meshes.length,1);assert.equal(src.images.length,1);
+      assert.equal(src.materials[0].name,'MAT_Traffic');
+      assert(Number.isInteger(src.images[0].bufferView));
     }else if(/^v(9|1[012])$/.test(key)){
       assert(src.meshes[0].primitives.every(p=>p.attributes.COLOR_0!==undefined));
     }else if(key!=='vector'){
@@ -88,4 +92,3 @@ test('each current vehicle, prop, character and held model is embedded in the re
     }
   }
 });
-

@@ -1,13 +1,16 @@
+export const utils=`
+  float rand2(vec2 p){
+    vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+    q+=dot(q,q.yzx+19.19);
+    return fract((q.x+q.y)*q.z);
+  }
+  vec2 pano(vec3 dir){return vec2(atan(dir.z,dir.x)*.15915494+.5,asin(clamp(dir.y,-1.,1.))*.31830989+.5);}
+`;
+
 // Recessed offices for the curtain wall batches. One slab intersection
 // selects a wall, carpet, or the suspended ceiling behind each pair of panes.
 // All coordinates are in metres. No extra meshes or transparent sorting.
-export const offices=`
-  vec2 tangent=vec2(axis.z,-axis.x);
-  float span=max(1.,abs(dot(tangent,dims.xz)));
-  float seed=rand2(midpoint.xz*.753);
-  float bays=max(1.,floor(span/(3.31+1.18*seed)+.5));
-  vec2 scale=vec2(span/bays,3.4);
-  vec2 grid=vec2((dot(wp.xz-midpoint.xz,tangent)/span+.5)*bays,(wp.y-4.6)/scale.y);
+export const officePanes=`
   vec2 cell=floor(grid),local=fract(grid),aa=min(vec2(.18),fwidth(grid)*.6);
   float choice=rand2(cell+midpoint.xz);
   float row=rand2(vec2(midpoint.z,cell.y+midpoint.x));
@@ -71,3 +74,12 @@ export const offices=`
   paneLight+=room*polished*.43*(1.-band);
 `;
 
+export const offices=`
+  vec2 tangent=vec2(axis.z,-axis.x);
+  float span=max(1.,abs(dot(tangent,dims.xz)));
+  float seed=rand2(midpoint.xz*.753);
+  float bays=max(1.,floor(span/(3.31+1.18*seed)+.5));
+  vec2 scale=vec2(span/bays,3.4);
+  vec2 grid=vec2((dot(wp.xz-midpoint.xz,tangent)/span+.5)*bays,(wp.y-4.6)/scale.y);
+  ${officePanes}
+`;

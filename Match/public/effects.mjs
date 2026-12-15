@@ -81,9 +81,9 @@ export function actionEffects(scene,camera,mobile=false){
   function flash(e,held){
     const from=held?held.localToWorld(new V(0,.004,rear[e.gun]-lengths[e.gun])):new V(...e.o).add(new V(0,-.13,0));
     if(camera.position.distanceToSquared(from)>150*150)return;
+    const axis=held?new V(0,0,-1).transformDirection(held.matrixWorld):
+      e.velocity?new V(...e.velocity).normalize():e.ends?.length?new V(...e.ends[0]).sub(from).normalize():camera.getWorldDirection(new V());
     if(e.gun===5||e.gun===6){
-      const axis=held?new V(0,0,-1).transformDirection(held.matrixWorld):
-        e.velocity?new V(...e.velocity).normalize():camera.getWorldDirection(new V());
       launch.fire(e,from,axis);
       if(!e.confirmed){
         glow.position.copy(from);glow.color.set(e.electric?0x55dfff:e.gun===5?0xff762c:0xffbf65);
@@ -93,8 +93,7 @@ export function actionEffects(scene,camera,mobile=false){
     }
     if(!e.confirmed){
       glow.position.copy(from);glow.color.set(e.electric?0x52d9ff:0xff9540);glow.intensity=e.delivery==='PROJECTILE'?12:4.1;
-      pop(from,e.electric?0x29ddff:0xffba5a,e.electric?.49:.34,.072);pop(from,0xfff4d1,.113,.061);
-      pop(from,0xac9b82,.26,.29,new V(jitter()*.36,.53,jitter()*.36),true,.24)
+      launch.flare(e,from,axis);
     }
     for(let [i,end] of e.ends.entries()){
       const to=new V(...end),style=e.surfaces?.[i],len=from.distanceTo(to);

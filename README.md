@@ -2,9 +2,21 @@
 
 An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
 
-## Playtest 13
+## Playtest 19
 
-Start a fresh match and look for **PLAYTEST 13** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.
+Start a fresh match and look for **PLAYTEST 19** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.
+
+### Port Sol traffic
+
+The seven city cars and two street bikes have new Meshy Pro models. Look for the Strada GT coupe, the boxy Mesa 4x4, the yellow City Cab, the low Vector R, the Outrider pickup, the PortPost Relay van and the number 07 Zip Sport. The Velo 900 has a forward riding position and the Drifter has a lower saddle and forward foot controls. The Mercedes, Ferrari, Aprilia and Ducati keep their original models. Handling, collision dimensions and damage rules are unchanged.
+
+The 27 finished GLBs are included. To rebuild them, extract the separate Meshy vehicle source archive and run `node Tools/port-motors.mjs <raw-folder>` with sharp and meshoptimizer 1.3 installed. The importer validates each source against `Tools/port-motors.json`, fits the wheel assemblies and creates the mobile and distance meshes. Then run `node Tools/bake.mjs --traffic` to update those nine vehicles' native geometry and textures. The browser paints liveries at runtime. Run `node Tests/traffic-preview.cjs` with Playwright and Chrome to render the lineup. Optional arguments are `mobile`, `distant`, `rolling` and `rear`.
+
+### Street cast and skyline
+
+Choose any of the six new Meshy Pro characters beside your callsign. Press **V** to check the character and motion in third person. Each look has the same stats. The eleven equipment slots have new firing effects, weapon motion and reload gestures. Rush, Breaker, Torque and Echo also have new models. These changes apply to the browser build.
+
+Look up from Sol Plaza for the stepped Tideline Hotel, copper fins behind Rio and the yellow tower crane near Helios. Eleven towers inspired by the Meshy scenes have rebuilt facades with recessed office windows, sunshades, planted terraces and rooftop equipment. Look for the red steel frame beneath the crane at Foundry and the bronze screens at Pacific. The three original streetscapes are on illuminated plinths inside **Helios Gallery**. The new upper floors are scenery. The three existing playable interiors, traffic and navigation are unchanged.
 
 ### Crashes and rider ejection
 
@@ -158,7 +170,7 @@ For offline practice on one PC use [Practice.cmd](Match/Practice.cmd). For trust
 
 ### Phone controls
 
-Touch devices default to **Touch** and Performance graphics. For the widest field of view, play in landscape. Foldable displays can resize during a match. Release and reapply your thumbs after resizing. On-screen controls work in portrait too.
+Touch devices default to **Touch** and **Auto** graphics. Auto adjusts resolution to sustained changes in frame rate. Open the pause menu to see the rendered dimensions, FPS and Reply time. Reply measures how long it took to receive a server update confirming an input, including simulation and transmission time. Choose High or Ultra for fixed higher resolution or Performance for lower load. For the widest field of view, play in landscape. Foldable displays can resize during a match. Release and reapply your thumbs after resizing. On-screen controls work in portrait too.
 
 - Drag anywhere on the left half to walk or strafe. Push farther forward to sprint. The right half turns the camera. Each thumb keeps its role if it crosses the middle.
 - Hold the large crosshair to fire and drag it to keep aiming. Tap **ADS** to toggle zoom. **Skill** activates the selected ability. Hold **Frag** to preview, release to throw, or tap **Cancel**.
@@ -240,11 +252,11 @@ Special 0 selects Dash, 1 selects Launch, 2 selects Barricade, 3 selects Springb
 
 ## Project and verification
 
-- The playtest includes the prepared GLBs. To regenerate the eleven props, use Node 24 with `sharp` and `meshoptimizer` 0.24.0 and run `node Tools/collection.mjs --fetch`. Source art from the [Objaverse collection](https://huggingface.co/datasets/allenai/objaverse) is cached under `.work/props09` and checked against `Tools/port-collection.json`. Future runs can omit `--fetch`. Use `node Tools/bake.mjs` to update the Unreal data afterwards.
+- The playtest includes the prepared GLBs. To regenerate the eleven props, use Node 24 with `sharp` and `meshoptimizer` 0.24.0 and run `node Tools/collection.mjs --fetch`. Source art from the [Objaverse collection](https://huggingface.co/datasets/allenai/objaverse) is cached under `.work/props17` and checked against `Tools/port-collection.json`. Future runs can omit `--fetch`. Use `node Tools/bake.mjs` to update the Unreal data afterwards.
 - Run `node Tests/collection-preview.cjs` with or without `--mobile` for a studio lineup. Run `node Tests/collection-client.cjs` to inspect both camera fields of view for all eleven slots in Chrome.
 - `node --test Tests/hand-fit.test.mjs` checks glove contact on the desktop and mobile models, reticle clearance and sleeve framing and arm continuity through reloads. Run `node Tests/hand-preview.cjs eye eye-aim-cruz body-reverse eye-load eye-orb body-wide-moving body-wide-load` for close-ups in `.work/fit-*.jpg`.
 
-- The character models and portraits ship with the game. To rebuild them, use Node 24 with `sharp`, plus the `web` directory from the [pinned VRM Avatar Maker revision](https://github.com/ffunch/vrm-avatar-maker/tree/1435345c66da752e0e7a3b6cbae2c09bb1766c98/web). Run `node Tools/street-cast.mjs path/to/web` and then `node Tests/cast-preview.cjs --cards` with Playwright and Chrome. The builder verifies the library files before loading them.
+- The game ships ready-to-use character models, portraits and gallery miniatures. Rebuilding them requires Node 24, `sharp`, `meshoptimizer@1.3.0` and the `web` directory from the [pinned VRM Avatar Maker revision](https://github.com/ffunch/vrm-avatar-maker/tree/1435345c66da752e0e7a3b6cbae2c09bb1766c98/web). Extract the five original Meshy FBX 7.4 archives listed in [the credits](CREDITS.md) into `.work/meshy14/`, keeping the PNGs alongside their FBX files. The fit profiles use those specific exports. Run `node Tools/meshy-district.mjs .work/meshy14 district` and repeat with `block` and `works` as the final argument. For the glove template run `node Tools/street-cast.mjs path/to/web 0` and save the resulting desktop `cast0.glb` as `.work/gear17/gloves.glb`. Place the six original Meshy Pro exports listed in `Tools/port-cast.json` in that folder as `actor0.glb` through `actor5.glb`. Run `node Tools/port-cast.mjs`, then `node Tests/cast-preview.cjs --cards` with Playwright and Chrome. The builder verifies the avatar library files before loading them.
 - `node Tests/cast-client.cjs` checks character selection, hold and toggle crouch, and an automatic refill in Chrome. It also captures the staged group portrait and third-person view. `node Tests/touch-client.cjs` exercises the picker on phone layouts and three players sharing one local room.
 
 - `Match/public/city.mjs` defines the city and collision layout. `sim.mjs` defines mobility and the damage profiles. `Match/game.mjs` and `server.mjs` handle simulation and private rooms.

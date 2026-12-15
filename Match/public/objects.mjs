@@ -19,9 +19,9 @@ export function fit(mesh,size){
 }
 // Display transforms for the eleven normalized art assets. The same socket
 // positions are used for view models, world pickups and the Unreal bake.
-export const lengths=[.265,.84,.52,.92,.86,.96,.69,.92,1.034,.381,.81];
-export const rear=[.083,.264,.087,.295,.246,.327,.275,.269,.24,.09,.26];
-export const top=[.064,.104,.074,.037,.061,.079,.113,.081,.094,.04,.072];
+export const lengths=[.265,.84,.73,.98,.86,.96,.69,.92,1.034,.35,.805];
+export const rear=[.083,.264,.269,.279,.246,.327,.275,.269,.24,.081,.256];
+export const top=[.064,.104,.098,.023,.061,.079,.113,.081,.094,.021,.095];
 export function blaster(index,model){
   const root=new T.Group();
   root.userData.slot=index;
@@ -44,19 +44,32 @@ export function detailFinish(root,maps){
   root.traverse(o=>{
     if(!o.isMesh)return;
     const m=o.material=o.material.clone();
-    m.customProgramCacheKey=()=>'port-collection-v1';
+    m.customProgramCacheKey=()=>'port-collection-v17';
     m.onBeforeCompile=s=>{
       s.uniforms.finishScan={value:maps.alloy[0]};
+      s.uniforms.finishGrain={value:maps.alloy[1]};
       s.uniforms.finishWear={value:maps.alloy[2]};
       s.vertexShader='varying vec3 artPos;\n'+s.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\nartPos=position;');
-      s.fragmentShader='varying vec3 artPos; uniform sampler2D finishScan,finishWear;\n'+s.fragmentShader.replace(
+      s.fragmentShader='varying vec3 artPos; uniform sampler2D finishScan,finishWear,finishGrain;\n'+s.fragmentShader.replace(
         '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         vec2 microUv=vec2(artPos.z+artPos.y*.63,artPos.x+artPos.y*.87)*2.3;
         float oxide=texture2D(finishScan,microUv).g;
         float scuff=texture2D(finishWear,microUv).r;
         diffuseColor.rgb*=clamp(.91+oxide*.46,.86,1.17);
-        roughnessFactor=clamp(roughnessFactor*.91+scuff*.13,.21,.94);`);
+        float closeDetail=1.-smoothstep(.012,.085,length(fwidth(microUv)));
+        float scratch=(scuff-.5)*closeDetail;
+        roughnessFactor=clamp(roughnessFactor*.90+.06+scratch*.26,.21,.94);`)
+        .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        // Derivative frame follows the displayed prop, independent of UV cuts.
+        vec3 dpdx=dFdx(-vViewPosition),dpdy=dFdy(-vViewPosition);
+        vec3 tx=cross(dpdy,normal),ty=cross(normal,dpdx);
+        vec2 du=dFdx(microUv),dv=dFdy(microUv);
+        vec3 grainT=tx*du.x+ty*dv.x,grainB=tx*du.y+ty*dv.y;
+        float grainScale=inversesqrt(max(1.e-18,max(dot(grainT,grainT),dot(grainB,grainB))));
+        vec2 grain=texture2D(finishGrain,microUv).rg*2.-1.;
+        normal=normalize(normal+(grainT*grain.x+grainB*grain.y)*grainScale*.24*closeDetail);
+        `);
     }
   });
   return root

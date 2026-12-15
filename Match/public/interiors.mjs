@@ -3,7 +3,7 @@ import {rng,clamp} from './city.mjs';
 import {workshop} from './venue-surfaces.mjs';
 
 const brass='dba35f',iron='263139',milk='fff1d5',ink='16212b';
-function build(scene,v,maps,mobile){
+function build(scene,v,maps,mobile,exhibits){
   const {id,x:X,z:Z,w:W,d:D}=v,hotel=id==='hotel',rio=id==='rio';
   const {box:B,poster,add,finish}=workshop(scene,v,maps,mobile),rand=rng(159);
   const finishMetal=hotel?brass:rio?'ba778f':'a5adae',wall=hotel?'marble':'plaster';
@@ -213,6 +213,19 @@ function build(scene,v,maps,mobile){
         body('marble','e2e1de');band('metal',iron,.123,.2);
         band('metal',finishMetal,h-.06,.12);
         const small=w<2.5;
+        const exhibit=small?(x<X?exhibits.works:null):x<X?exhibits.district:exhibits.block;
+        if(exhibit){
+          const width=w-.28,depth=d-.28;
+          B('metal',iron,x,h+.042,z,width,.087,depth);
+          B('lamp',light,x,h+.094,z,width-.06,.026,depth-.06);
+          const size=exhibit.geometry.boundingBox.getSize(new T.Vector3());
+          exhibit.scale.setScalar(Math.min((width-.1)/size.x,(depth-.1)/size.z,2.22/size.y));
+          exhibit.position.set(x,h+.107,z);
+          exhibit.rotation.y=x<X?Math.PI:0;
+          exhibit.receiveShadow=true;
+          scene.add(exhibit);
+          break
+        }
         const knot=new T.TorusKnotGeometry(.755,.132,mobile?58:116,mobile?6:12,small?2:x<X?2:3,small?5:x<X?3:4);
         add(knot,'metal',x<X?'e79748':'278fa7',x,h+1.21,z,small?.69:.86,.98,small?.69:.9,x*.41,.46,.2);
         round('metal',iron,x,h+.09,z,.488,.186);break
@@ -315,11 +328,20 @@ function build(scene,v,maps,mobile){
 
 // Keep a single light slot across thresholds. Smooth changes in bounced light
 // on characters and vehicles without a shader rebuild on the first entry.
-export function interiors(scene,w,maps,mobile,hemi){
-  const rooms=w.venues.map(v=>({v,model:build(scene,v,maps,mobile)}));
+export function interiors(scene,w,maps,mobile,hemi,models={}){
+  const exhibits={};
+  for(const key of ['district','block','works']){
+    const model=models[key]?.getObjectByName(key+'-exhibit');
+    if(!model)continue;
+    model.material.map.anisotropy=mobile?2:8;
+    exhibits[key]=model;
+  }
+  const rooms=w.venues.map(v=>({v,model:build(scene,v,maps,mobile,exhibits)}));
+  const displays=Object.values(exhibits);
   const fill=new T.PointLight(0xffe6ad,0,12,2);scene.add(fill);
   const sky=new T.Color(0xbedcff),interior=new T.Color(),ground=new T.Color(0xf3be94);
   return (p,profile,live)=>{
+    for(const prop of displays)prop.visible=prop.position.distanceToSquared(p)<(mobile?13:19)**2;
     let strength=0;
     for(const {v,model} of rooms){
       const dx=p.x-v.x,dz=p.z-v.z;

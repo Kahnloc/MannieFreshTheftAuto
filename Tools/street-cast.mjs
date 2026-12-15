@@ -1,15 +1,21 @@
 // Offline preparation for the Port Sol cast. Node 24 + sharp.
 // Input: the web directory of ffunch/vrm-avatar-maker at
 // 1435345c66da752e0e7a3b6cbae2c09bb1766c98. Art is CC0, tools are MIT.
+// The supplied FBX files are required for Cruz, Miles and Stone. Set
+// MESHY_MODELS to their extracted folder, or use .work/meshy14.
 // The shipped game loads only the fitted, clothed meshes and atlases.
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
+import {dress} from './meshy-cast.mjs';
+import {glb,occlusion} from './street-rig.mjs';
+import {joinNeck} from './neck-fit.mjs';
 import {rest} from '../Match/public/actors.mjs';
 import * as T from '../Match/public/lib/three.js';
 const sharp=createRequire(import.meta.url)('sharp');
 const root=path.resolve(process.argv[2]||'.work/look08/web'),out='Match/public/art/';
+const modelRoot=process.env.MESHY_MODELS||'.work/meshy14';
 const data=path.join(root,'assets');
 function moduleFile(name,hash){
   const code=fs.readFileSync(path.join(root,'lib',name),'utf8').replaceAll('\r\n','\n');
@@ -29,12 +35,12 @@ await base.loadMore();
 
 const cast=[
   // Body age, build and facial variation are independent of gameplay stats.
-  {name:'Cruz',male:true,shape:[.51,.84,.61],mix:[.62,.2,.18],skin:'caucasian',hair:'short04',glasses:'spamrakuen_sagerfrogs_glasses_02',eyes:'brown',suit:'male_casualsuit05',shoes:'shoes03',brow:'eyebrow001',face:{chinWidth:.28,cheekbones:.29,noseHump:.22,mouthWidth:.09,eyeSize:-.09}},
-  {name:'Jade',shape:[.5,.64,.47],mix:[.23,.02,.75],skin:'asian',hair:'ponytail01',eyes:'brown',suit:'male_casualsuit01',shoes:'shoes05',brow:'eyebrow003',face:{cheekbones:.27,chinWidth:-.18,lips:.18,noseSize:-.13}},
-  {name:'Miles',male:true,shape:[.53,.89,.65],mix:[.05,.91,.04],skin:'african',hair:'short04',eyes:'brown',suit:'elvs_crude_t-shirt_male',bottom:'cortu_cargo_pants',shoes:'shoes05',brow:'eyebrow003',face:{chinWidth:.36,noseWidth:.13,lips:.13,headWidth:.17}},
-  {name:'Rae',shape:[.49,.71,.51],mix:[.83,.12,.05],skin:'caucasian',hair:'toigo_inverted_bob',eyes:'bluegreen',suit:'female_casualsuit01',shoes:'shoes06',brow:'eyebrow007',face:{headWidth:-.14,noseSize:-.1,cheekbones:.28,lips:.13}},
-  {name:'Stone',male:true,shape:[.67,.71,.56],mix:[.94,.04,.02],skin:'caucasian',hair:'short01',glasses:'spamrakuen_sagerfrogs_glasses_03',eyes:'brownlight',suit:'male_elegantsuit01',shoes:'shoes04',brow:'eyebrow002',face:{chinProminent:.24,noseHump:.3,noseWidth:-.14,headLength:.18}},
-  {name:'Noa',shape:[.52,.77,.52],mix:[.18,.68,.14],skin:'african',hair:'braid01',eyes:'brown',suit:'male_casualsuit03',shoes:'shoes03',brow:'eyebrow005',face:{eyeSize:.07,headWidth:.07,noseWidth:.06,lips:.17}}
+  {name:'Cruz',male:true,shape:[.56,.96,.65],mix:[.62,.2,.18],skin:'caucasian',hair:'short04',tank:true,eyes:'brown',suit:'toigo_camisole_top',bottom:'cortu_cargo_pants',shoes:'shoes06',brow:'eyebrow001',face:{chinWidth:.28,cheekbones:.29,noseHump:.22,mouthWidth:.09,eyeSize:-.09}},
+  {name:'Jade',shape:[.5,.64,.47],mix:[.23,.02,.75],skin:'asian',hair:'ponytail01',eyes:'brown',suit:'toigo_fisherman_sweater',bottom:'cortu_cargo_pants',glasses:'spamrakuen_sagerfrogs_glasses_02',shoes:'shoes05',brow:'eyebrow003',face:{cheekbones:.27,chinWidth:-.18,lips:.18,noseSize:-.13}},
+  {name:'Miles',male:true,shape:[.54,.87,.69],mix:[.05,.91,.04],skin:'african',hair:'short02',eyes:'brown',suit:'male_casualsuit03',plaid:true,shoes:'shoes05',brow:'eyebrow003',face:{chinWidth:.36,noseWidth:.13,lips:.13,headWidth:.17}},
+  {name:'Rae',shape:[.49,.71,.51],mix:[.83,.12,.05],skin:'caucasian',hair:'toigo_blunt_bob_with_bangs',eyes:'bluegreen',suit:'joepal_crude_t-shirt_female',bottom:'cortu_cargo_pants',shoes:'shoes05',brow:'eyebrow007',face:{headWidth:-.14,noseSize:-.1,cheekbones:.28,lips:.13}},
+  {name:'Stone',male:true,shape:[.64,.85,.92],mix:[.94,.04,.02],skin:'caucasian',hair:'short01',eyes:'brownlight',suit:'toigo_fisherman_sweater',bottom:'cortu_cargo_pants',shoes:'shoes05',brow:'eyebrow002',face:{chinProminent:.24,noseHump:.3,noseWidth:-.14,headLength:.18}},
+  {name:'Noa',shape:[.52,.77,.52],mix:[.18,.68,.14],skin:'african',hair:'afro01',eyes:'brown',suit:'toigo_camisole_top',bottom:'cortu_cargo_pants',glasses:'spamrakuen_sagerfrogs_glasses_03',tank:true,shoes:'shoes05',brow:'eyebrow005',face:{eyeSize:.07,headWidth:.07,noseWidth:.06,lips:.17}}
 ];
 const vec=(a,i)=>new T.Vector3().fromArray(a,i*3);
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
@@ -124,6 +130,7 @@ function weights(skin,i){
 }
 const squares=[[0,0,1024],[1024,0,1024],[0,1024,1024],[1024,1024,512],[1536,1024,512],[1024,1536,512],[1536,1536,256],[1792,1536,256],[1536,1792,256],[1792,1792,256]];
 async function makeAvatar(def,number){
+  const sculpt=def.male,atlasWidth=sculpt?3072:2048;
   const [age,muscle,weight]=def.shape,[caucasian,african,asian]=def.mix;
   const current=morphBody(base,{gender:def.male?1:0,age,muscle,weight,race:{caucasian,african,asian}},undefined,def.face);
   const {heads,tails}=fitRig(base.rig,current),matrices=tPose(base.rig,heads,tails);
@@ -141,17 +148,40 @@ async function makeAvatar(def,number){
   const low=new T.Box3().setFromArray(parts.find(p=>p.slot===3).p).min.y/10;
   const top=new T.Box3().setFromArray(parts.find(p=>p.slot===2).p).max.y/10;
   const fit=fitRunner(bones,low,top);
+  // Remove covered skin and the sections replaced by the supplied sculptures.
+  if(def.bottom||sculpt){
+    const pants=parts.find(p=>p.slot===4)||parts[0],hidden=new Set(number===0?[]:pants.hides);
+    for(let i=0;i<base.N;i++){
+      const y=fit(vec(body,i).multiplyScalar(.1)).y;
+      if(sculpt?(y>1.592||y<1.032):y<1.032&&y>.18)hidden.add(i)
+    }
+    pants.hides=hidden
+  }
+  if(def.tank||number===3){
+    const shirt=parts[0];
+    shirt.hides=shirt.hides.filter(i=>fit(vec(body,i).multiplyScalar(.1)).y<1.294)
+  }
+  // Keep a full ring under the collar, including the skin masked out by
+  // the hair and accessories that are replaced by the source sculpture.
+  if(sculpt)for(const part of parts){
+    part.hides=Array.from(part.hides).filter(i=>{
+      const v=fit(vec(body,i).multiplyScalar(.1));
+      return v.y<1.463||v.y>1.59||Math.abs(v.x)>.165
+    })
+  }
   parts.unshift({...base.body,slot:0,skin:base,p:body,indices:visibleBodyIndices(base,parts),
     tex:'skin_'+(age>.61?'middleage':'young')+'_'+def.skin+'_'+(def.male?'male':'female')+'.jpg'});
   const packed={pos:[],norm:[],uv:[],joints:[],weights:[],fabric:[],indices:[]},layers=[];
   for(const part of parts){
-    const {p,indices,source,slot,skin}=part,[left,up,size]=squares[slot];
+    if(sculpt&&part.slot>1)continue;
+    const {p,indices,source,slot,skin}=part,[left,up,size]=sculpt?[0,part.slot*1024,1024]:squares[slot];
     const image=sharp(path.join(data,'textures',part.tex)).resize(size-8,size-8,{fit:'fill'}).ensureAlpha();
     if(slot===2){
       const tints=[[.63,.51,.42],[.27,.28,.34],[.17,.16,.16],[.48,.34,.29],[1.06,1.01,1.01],[.66,.56,.5]];
       const tone=tints[number];
-      image.linear([...tone,1],[0,0,0,0])
+      image.linear([...tone,number===5?1.42:1],[0,0,0,0])
     }
+    if(slot===1&&def.tank)image.greyscale().linear(0.09,210);
     if(slot===9)image.modulate({saturation:.32,brightness:.75});
     if(slot===7)image.modulate({saturation:.46,brightness:.88});
     const input=await image.png().toBuffer();
@@ -160,10 +190,22 @@ async function makeAvatar(def,number){
     for(let k=0;k<p.length/3;k++){
       const v=fit(vec(p,k).multiplyScalar(.1));
       const u=Math.abs(v.x);
-      if(slot===0)glove(v,skin,k);
+      if(slot===0){
+        glove(v,skin,k);
+        if(sculpt&&!def.tank){
+          // Keep the restored upper shoulder ring just inside the collar.
+          const tuck=smooth(.052,.09,u)*(1-smooth(.142,.18,u));
+          v.y-=.032*tuck*smooth(1.43,1.472,v.y)*(1-smooth(1.49,1.526,v.y))
+        }
+        if(sculpt&&v.y>1.487&&u<.11){
+          const neck=smooth(1.476,1.551,v.y);
+          v.x*=1-.25*neck;v.z-=(v.z+.048)*.32*neck;
+          v.y+=.025*neck
+        }
+      }
       // Taper the long sleeves toward the cuff. Keep the covered skin
       // beneath the fabric and stretch only the glove collar, not the fingers.
-      if(u>.56&&slot<=1&&number!==2&&number!==3){
+      if(u>.56&&slot<=1&&!def.tank&&number!==3){
         const blend=smooth(.56,.719,u),delta=number===0?.042:.033;
         const pivot=rest[v.x>0?10:4];
         if(slot===1){
@@ -177,18 +219,73 @@ async function makeAvatar(def,number){
         const inset=smooth(.123,.175,v.y)*.29;
         v.x+=(.115*Math.sign(v.x)-v.x)*inset;v.z+=(-.079-v.z)*inset
       }
-      if(slot===2&&number===2)v.y-=smooth(1.7,1.82,v.y)*.026;
-      if(slot===0&&v.y>1.68&&number===2)v.y-=smooth(1.7,1.82,v.y)*.026;
-      if(number===2){
+      if(slot===2&&number===5){
+        const fullness=smooth(1.692,1.791,v.y);
+        v.x*=1+.12*fullness;v.z+=(v.z+.05)*.09*fullness;v.y+=.018*fullness
+      }
+      if(slot===0&&number===3&&u>.115&&u<.37){
+        const tuck=.18*smooth(.115,.166,u)*(1-smooth(.247,.358,u));
+        v.y+=(1.447-v.y)*tuck;v.z-=(v.z+.064)*tuck
+      }
+      if(slot===1&&def.tank&&v.y>1.27){
+        v.z+=(v.z+.05)*.10;v.x*=1.032
+      }
+      if(slot===0&&(def.tank||number===3)){
+        const amount=.125*smooth(1.21,1.32,v.y)*(1-smooth(1.475,1.524,v.y))*(1-smooth(.138,.2,u));
+        v.z-=(v.z+.064)*amount
+      }
+      if(sculpt&&def.plaid&&slot===1){
+        const hem=1-smooth(.95,1.10,v.y);
+        v.x*=1+.12*hem;v.z+=(v.z+.055)*.2*hem;v.y-=.029*hem;
+      }
+      if(def.bottom){
         // Keep the tee outside its separate cargo waistband through a hip bend.
         const hem=1-smooth(.92,1.09,v.y);
-        if(slot===1){v.x*=1.04+.14*hem;v.z+=(v.z+.055)*(.035+.26*hem);v.y-=.019*hem}
-        if(slot===4){v.x*=1-.10*smooth(.82,.97,v.y);v.z-=(v.z+.055)*.15*smooth(.82,.97,v.y)}
+        if(slot===1){
+          const flare=def.tank?1-smooth(1.01,1.285,v.y):hem;
+          const ease=(number===4?.085:.036)*(1-smooth(.19,.36,u));
+          v.x*=1+ease+.09*flare;v.z+=(v.z+.055)*(ease+.21*flare);
+          v.y-=(def.tank?.135:.038)*flare
+        }
+        if(slot===4){
+          const tuck=smooth(.812,.951,v.y);
+          v.x*=1-.10*tuck;v.z-=(v.z+.045)*.21*tuck
+        }
+      }
+      if(slot===4){
+        const leg=1-smooth(.72,.91,v.y);
+        const loose=.096*leg;
+        v.x+=(v.x-Math.sign(v.x)*.115)*loose*smooth(.016,.062,u);
+        v.z+=(v.z+.055)*loose;
       }
       v.toArray(coords,k*3)
     }
+    // Round off the coarse neckline edge without moving the sleeve cuffs.
+    if(slot===1&&(def.tank||number===3)){
+      const links=new Map();
+      for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+        const a=source[indices[i+j]],b=source[indices[i+(j+1)%3]];
+        if(!links.has(a))links.set(a,new Set());
+        links.get(a).add(b)
+      }
+      for(let pass=0;pass<3;pass++){
+        const src=coords.slice();
+        for(const [a,others] of links){
+          if(src[a*3+1]<1.29||Math.abs(src[3*a])>.118)continue;
+          const average=new T.Vector3();
+          for(const j of others)average.add(vec(src,j));
+          vec(src,a).lerp(average.divideScalar(others.size),.32).toArray(coords,a*3)
+        }
+      }
+    }
     const normals=smoothNormals(coords,source,indices),seen=new Map();
-    for(const j of indices){
+    for(let corner=0;corner<indices.length;corner++){
+      const j=indices[corner];
+      // Omit the original trousers by separating the suit’s UV islands.
+      if(sculpt&&slot===1&&def.plaid&&corner%3===0&&coords[source[j]*3+1]<1.042&&
+         (coords[source[j]*3+1]<.86||part.uv[j*2+1]>.625)){
+        corner+=2;continue
+      }
       if(!seen.has(j)){
         const v=source[j],i=packed.pos.length/3;
         seen.set(j,i);
@@ -196,99 +293,26 @@ async function makeAvatar(def,number){
         packed.joints.push(...ids);packed.weights.push(...weights4);
         packed.pos.push(...coords.subarray(v*3,v*3+3));
         packed.norm.push(...normals.subarray(v*3,v*3+3));
-        packed.uv.push((left+4+clamp(part.uv[j*2])*(size-8))/2048,(up+4+(1-clamp(part.uv[j*2+1]))*(size-8))/2048);
+        packed.uv.push((left+4+clamp(part.uv[j*2])*(size-8))/atlasWidth,(up+4+(1-clamp(part.uv[j*2+1]))*(size-8))/2048);
         packed.fabric.push(slot===1?1:slot===4&&def.bottom?.85:slot===3?.52:slot===0?0:slot===7?-.95:slot===9?-1.4:slot===2?-.5:-.38)
       }
       packed.indices.push(seen.get(j))
     }
   }
+  if(sculpt){
+    await dress(modelRoot,number,packed,layers);
+    joinNeck(packed,number)
+  }
   packed.ao=occlusion(packed);
-  const atlas=await sharp({create:{width:2048,height:2048,channels:4,background:'#0000'}}).composite(layers).png().toBuffer();
+  const atlas=await sharp({create:{width:atlasWidth,height:2048,channels:4,background:'#0000'}}).composite(layers).png().toBuffer();
   for(const mobile of [false,true]){
-    const map=await sharp(atlas).resize(mobile?1024:2048).webp({quality:mobile?84:90,alphaQuality:90}).toBuffer();
+    const map=await sharp(atlas).resize(mobile?atlasWidth/2:atlasWidth).webp({quality:mobile?84:90,alphaQuality:90}).toBuffer();
     const asset=glb(packed,map,def.name);
     fs.writeFileSync(out+(mobile?'mobile/':'')+'cast'+number+'.glb',asset);
     if(!mobile)console.log(def.name,packed.pos.length/3,'vertices',packed.indices.length/3,'triangles',Math.round(asset.length/1024),'KiB')
   }
 }
 
-
-// Orthographic visibility bake on the clothed mesh. Weight visibility by
-// the local surface normal so folds, collars and eye sockets retain depth.
-function occlusion(p){
-  const n=p.pos.length/3,visible=new Float32Array(n),sum=new Float32Array(n);
-  const res=640,depth=new Float32Array(res*res),x=new Float32Array(n),y=new Float32Array(n),z=new Float32Array(n);
-  for(let sample=0;sample<52;sample++){
-    const dy=(sample+.5)/26-1,t=sample*2.399963,side=Math.sqrt(1-dy*dy);
-    const c=Math.cos(t),s=Math.sin(t),dx=side*c,dz=side*s;
-    depth.fill(-10);
-    for(let i=0;i<n;i++){
-      const u=p.pos[3*i],v=p.pos[3*i+1]-.89,w=p.pos[3*i+2];
-      x[i]=320+296*(s*u-c*w);
-      y[i]=320+296*(v*side-(u*c+w*s)*dy);
-      z[i]=u*dx+v*dy+w*dz;
-    }
-    for(let j=0;j<p.indices.length;j+=3){
-      const a=p.indices[j],b=p.indices[j+1],d=p.indices[j+2];
-      if(p.fabric[a]<0)continue;
-      const l=Math.max(0,Math.ceil(Math.min(x[a],x[b],x[d]))),r=Math.min(res-1,Math.max(x[a],x[b],x[d]));
-      const top=Math.max(0,Math.ceil(Math.min(y[a],y[b],y[d]))),low=Math.min(res-1,Math.max(y[a],y[b],y[d]));
-      const ax=x[b]-x[a],ay=y[b]-y[a],bx=x[d]-x[a],by=y[d]-y[a],det=ax*by-bx*ay;
-      if(Math.abs(det)<.00001)continue;
-      for(let row=top;row<=low;row++)for(let col=l;col<=r;col++){
-        const u=col-x[a],v=row-y[a],m=(u*by-v*bx)/det,q=(v*ax-u*ay)/det;
-        if(m<0||q<0||m+q>1)continue;
-        const k=row*res+col;
-        depth[k]=Math.max(depth[k],z[a]+m*(z[b]-z[a])+q*(z[d]-z[a]))
-      }
-    }
-    for(let i=0;i<n;i++){
-      const dot=p.norm[i*3]*dx+p.norm[i*3+1]*dy+p.norm[i*3+2]*dz;
-      if(dot<=0)continue;
-      const k=Math.round(y[i])*res+Math.round(x[i]),delta=depth[k]-z[i];
-      const weight=dot*(1+.29*dy);
-      sum[i]+=weight;
-      if(delta<.004/dot||delta>.35)visible[i]+=weight
-    }
-  }
-  return Array.from(visible,(v,i)=>clamp(.31+.69*v/Math.max(.01,sum[i])))
-}
-
-function glb(p,map,name){
-  const bufferViews=[],accessors=[],chunks=[];let bytes=0;
-  function add(buffer){
-    const index=bufferViews.length,pad=(-buffer.length)&3;
-    bufferViews.push({buffer:0,byteLength:buffer.length,byteOffset:bytes});
-    chunks.push(buffer,Buffer.alloc(pad));bytes+=buffer.length+pad;return index
-  }
-  function attribute(src,type,ArrayType=Float32Array,componentType=5126){
-    if(!src.every(Number.isFinite))throw new Error('Invalid '+type+' in '+name);
-    const width={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[type];
-    const bufferView=add(Buffer.from(new ArrayType(src).buffer));
-    accessors.push({bufferView,componentType,count:src.length/width,type});
-    return accessors.length-1
-  }
-  const box=new T.Box3().setFromArray(p.pos);
-  const attributes={POSITION:attribute(p.pos,'VEC3'),NORMAL:attribute(p.norm,'VEC3'),TEXCOORD_0:attribute(p.uv,'VEC2'),
-    JOINTS_0:attribute(p.joints,'VEC4',Uint8Array,5121),WEIGHTS_0:attribute(p.weights,'VEC4'),_FABRIC:attribute(p.fabric,'SCALAR'),_CAVITY:attribute(p.ao,'SCALAR')};
-  accessors[0].min=box.min.toArray();accessors[0].max=box.max.toArray();
-  const indices=attribute(p.indices,'SCALAR',Uint16Array,5123);
-  const matrices=rest.flatMap(b=>new T.Matrix4().makeTranslation(-b.x,-b.y,-b.z).toArray());
-  const inverseBindMatrices=attribute(matrices,'MAT4'),image=add(map),joints=rest.map((_,i)=>i+2);
-  const doc={asset:{version:'2.0',generator:'Port Sol - CC0 MakeHuman cast'},scene:0,
-    scenes:[{nodes:[0]}],nodes:[{name,mesh:0,skin:0,children:[1]},{name:'Root',children:joints},
-      ...rest.map((b,i)=>({name:'Pivot'+i,translation:b.toArray()}))],skins:[{skeleton:1,joints,inverseBindMatrices}],
-    meshes:[{primitives:[{attributes,indices,material:0}]}],
-    materials:[{name:'Street',alphaMode:'MASK',alphaCutoff:.36,doubleSided:true,pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:.68}}],
-    extensionsUsed:['EXT_texture_webp'],extensionsRequired:['EXT_texture_webp'],
-    textures:[{extensions:{EXT_texture_webp:{source:0}}}],images:[{mimeType:'image/webp',bufferView:image}],
-    accessors,bufferViews,buffers:[{byteLength:bytes}]};
-  const json=Buffer.from(JSON.stringify(doc));
-  const words=(...fields)=>Buffer.from(new Uint32Array(fields).buffer);
-  const pad=(-json.length)&3;
-  return Buffer.concat([words(0x46546c67,2,28+json.length+pad+bytes,json.length+pad,0x4e4f534a),
-    json,Buffer.alloc(pad,32),words(bytes,0x004e4942),...chunks])
-}
 for(const [number,def] of cast.entries()){
   if(process.argv.length<=3||process.argv.slice(3).includes(String(number)))await makeAvatar(def,number)
 }

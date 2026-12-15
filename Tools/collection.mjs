@@ -8,12 +8,13 @@ import * as T from '../Match/public/lib/three.js';
 import {GLTFLoader} from '../Match/public/lib/GLTFLoader.js';
 import {gear} from '../Match/public/sim.mjs';
 const require=createRequire(import.meta.url),sharp=require('sharp');
-const opt=process.env.MESHOPT_PATH?require(process.env.MESHOPT_PATH):require('meshoptimizer').MeshoptSimplifier;
+const optimizer=require(process.env.MESHOPT_PATH||'meshoptimizer');
+const opt=optimizer.MeshoptSimplifier||optimizer;
 await opt.ready;
 globalThis.self=globalThis;
 globalThis.createImageBitmap=async()=>({width:1,height:1});
 const manifest=JSON.parse(fs.readFileSync(new URL('./port-collection.json',import.meta.url)));
-const cache=process.env.ART_SOURCE||'.work/props09',output='Match/public/art/';
+const cache=process.env.ART_SOURCE||'.work/props17',output='Match/public/art/';
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const pad=.006;
 
@@ -130,7 +131,7 @@ async function atlas(data,spec,channel,cell){
     tiles.push({input,top:Math.floor(i/cols)*cell,left:(i%cols)*cell})
   }
   return sharp({create:{width:cols*cell,height:rows*cell,channels:3,background:['#404349','#8080ff','#ff9455'][channel]}})
-    .composite(tiles).jpeg({quality:channel===0?90:85,chromaSubsampling:'4:4:4'}).toBuffer()
+    .composite(tiles).jpeg({quality:channel===0?92:88,chromaSubsampling:'4:4:4'}).toBuffer()
 }
 
 function encode(mesh,maps,spec){
@@ -163,13 +164,14 @@ function encode(mesh,maps,spec){
   return Buffer.concat([words(0x46546c67,2,28+data.length+total,data.length,0x4e4f534a),data,words(total,0x004e4942),...chunks])
 }
 for(const [i,spec] of manifest.entries()){
+  if(process.argv.includes('--slot')&&!process.argv.slice(process.argv.indexOf('--slot')+1).includes(String(i)))continue;
   if(spec.label!==gear[i][0])throw Error('Unexpected game slot '+i);
   const data=await read(i,spec),full=flatten(data,spec),lite=portable(full);
-  const cell=[0,1536,1024,768][data.cols];
+  const cell=[0,2048,1152,768,576][data.cols];
   const base=await atlas(data,spec,0,cell);
-  const detailSize=Math.min(1024,cell);
+  const detailSize=Math.min(1536,cell);
   const maps=[base,await atlas(data,spec,1,detailSize),await atlas(data,spec,2,detailSize)];
-  const small=await Promise.all(maps.map((img,j)=>sharp(img).resize({width:j===0?768:512,height:j===0?768:512,fit:'inside'})
+  const small=await Promise.all(maps.map((img,j)=>sharp(img).resize({width:j===0?896:512,height:j===0?896:512,fit:'inside'})
     .jpeg({quality:84,chromaSubsampling:'4:4:4'}).toBuffer()));
   const file='kit'+i+'.glb';
   fs.writeFileSync(output+file,encode(full,maps,spec));

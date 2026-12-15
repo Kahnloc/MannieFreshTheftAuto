@@ -68,11 +68,13 @@ function bake(name,root,texture='',flip=true){
   });
   fs.writeFileSync(folder+name+'.json',JSON.stringify([...groups.values()]));meshKeys.push(name)
 }
-for(let t=0;t<fleet.length;t++){
+const trafficOnly=process.argv.includes('--traffic');
+for(let t=0;t<(trafficOnly?9:fleet.length);t++){
   const m=fleet[t],key='v'+t;bake(key,fit((await load(key)).children[0],[m[5],m[7],m[6]]),t<9?key:'')
   if(t!==3)bake('motor'+t,fittedMotor(await load('motor'+t),t))
 }
-bake('vector',await load('vector'));
+bake('vector',fittedMotor(await load('vector'),3),'vector');
+if(trafficOnly)process.exit(0);
 bake('refill',refillPair());
 for(let t=0;t<gear.length;t++){
   const name='g'+t;
@@ -103,4 +105,3 @@ for(let i=0;i<9;i++)bake('runner'+i,pose(avatar,{speed:i?6:0,phase:(i-1)*Math.PI
 const {solids,boxes,palms,props,signs,items,refills,pads}=city(true);
 fs.writeFileSync(folder+'PortSol.json',JSON.stringify({solids,boxes,palms,props,signs,items,refills,pads,gear,handling,fleet,meshKeys,frag,comet:{speed:COMET_SPEED,gravity:COMET_GRAVITY}},(k,v)=>typeof v==='number'?round(v):v));
 console.log(meshKeys.length,'meshes,',props.length,'props,',boxes.length,'instances')
-

@@ -1,10 +1,22 @@
-BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 13
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 19
 =======================================================================
 
 Extract the whole folder before you start. Leave the console window open.
 Use a fresh launcher for this build. An older match will keep its old rules.
 
-CRASHES IN PLAYTEST 13
+PORT SOL TRAFFIC
+  Look for a PortPost van, a Zip Sport wearing number 07, the blue Velo
+  and the black Drifter. Nine vehicles have new Meshy Pro models and
+  mobile close-ups. Steering, damage and driving controls are unchanged.
+
+STREET CAST AND SKYLINE
+  Click the portrait next to your callsign to choose a look. Press V in
+  the match to see the new character in third person. All six characters have
+  new Meshy models. They still play by the same rules.
+  Look up from Sol Plaza for the yellow crane above the finished Foundry.
+  Visit Helios Gallery for three scale models of the original city scenes.
+
+CRASHES AND RIDER EJECTION
   A hard impact can throw you from a motorcycle. Look for the Ducati on
   the right at the first spawn or the Aprilia on the left. In the game,
   try a straight run into a parked car at 90 to 115 km/h. Compare that
@@ -137,8 +149,10 @@ local networks, the LAN launchers use TCP 7777 or another available port.
 
 ON A PHONE
 Use landscape for a wider view. Select TOUCH in the lobby. First-party
-cookies and WebGL 2 are needed for internet play. Performance graphics
-and a smaller set of textures are loaded by default.
+cookies and WebGL 2 are needed for internet play. Auto graphics adjusts
+resolution to the frame rate. Pause to see resolution, FPS and Reply time
+(how long the host takes to confirm an input). Choose High or Ultra for
+a fixed sharper image or Performance for lower load.
 Drag left half to move and push farther forward to sprint. Drag the right
 half to aim. Hold the large crosshair and drag it to fire while aiming.
 ADS toggles zoom. Hold Frag to preview, release to throw. Skill uses the

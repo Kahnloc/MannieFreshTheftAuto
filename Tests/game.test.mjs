@@ -16,7 +16,7 @@ test('a new practice launch keeps an existing match alive and finds a free port'
     assert.notEqual(old.port,fresh.port);assert.notEqual(old.room,fresh.room);
     for(const server of [old,fresh]){
       const page=await fetch(server.url);
-      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 13/)
+      assert(page.ok);assert.match(await page.text(),/PLAYTEST &nbsp; 19/)
     }
   }finally{fresh?.close();old.close()}
 });

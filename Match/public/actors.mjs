@@ -154,7 +154,7 @@ function tumblePose(body,t){
   for(const b of bones)b.position.y+=height;
   return body
 }
-export function pose(body,{tumble=null,phase=0,speed=0,duck=0,jump=false,ride=false,sxv=false,ducati=false,slide=false,pitch=0,gun=null,recoil=0,strafe=0,forward=1,
+export function pose(body,{tumble=null,phase=0,speed=0,duck=0,jump=false,ride=false,bikeType=-1,sxv=false,ducati=false,slide=false,pitch=0,gun=null,recoil=0,shot=null,clip=null,strafe=0,forward=1,
     load=0,clock=0,vy=5,air=.25,land=0,hurt=0,side=1,critical=false,fallen=0}={}){
   if(tumble)return tumblePose(body,tumble);
   const bones=body.skeleton.bones,t=fract(phase/(2*Math.PI)),run=smooth(.1,2.4,speed);
@@ -190,22 +190,33 @@ export function pose(body,{tumble=null,phase=0,speed=0,duck=0,jump=false,ride=fa
   // wrist and ankle, offset slightly from the grips and boot soles.
   // The 748's clip-ons and rearsets require a forward lean, with the
   // rider seated aft of the fuel tank. Offsets locate wrists and ankles.
-  hip.position.set(motion[16],ducati?.874:sxv?1.018:ride?.808:slide?.293:moveY+(motion[0]-moveY)*collapse,
-    ducati?-.262:sxv?-.115:ride?-.176:slide?-.22:-.046-.12*duck+motion[17]);
-  hip.rotation.set(ducati?.922:sxv?.35:ride?.55:slide?-.26:bend+(motion[1]-bend)*collapse,ride?0:twist,ride?0:bank,'YXZ');
+  // The Velo has rearsets and a tall saddle. The Drifter has
+  // forward foot controls and a lower, scooped seat behind its tank.
+  const velo=ride&&bikeType===7,cruiser=ride&&bikeType===8;
+  hip.position.set(motion[16],ducati?.874:sxv?1.018:velo?.929:cruiser?.752:ride?.808:slide?.293:moveY+(motion[0]-moveY)*collapse,
+    ducati?-.262:sxv?-.115:velo?-.381:cruiser?-.326:ride?-.176:slide?-.22:-.046-.12*duck+motion[17]);
+  hip.rotation.set(ducati?.922:sxv?.35:velo?.875:cruiser?.307:ride?.55:slide?-.26:bend+(motion[1]-bend)*collapse,ride?0:twist,ride?0:bank,'YXZ');
   const spine=p=>p.clone().sub(rest[0]).applyQuaternion(hip.quaternion).add(hip.position);
   head.position.copy(spine(rest[1]));
   head.rotation.set(ride?.07:-pitch*.58-.6*kickBack+motion[1]*collapse,side*impact*.15,bank*.6+side*impact*.17);
   const aim=clamp(pitch,-.99,1.08),shoulder=spine(rest[2]);
-  const tilt=new T.Euler(-aim-.07*recoil+.35*load+.08*fast,.025-.05*twist,-load*.43+.09*bank,'YXZ');
+  const handLoad=clip?.hand??load;
+  const tilt=new T.Euler(-aim-.095*(shot?.lift??recoil)+.35*load+.08*fast,.025-.05*twist,-load*.43+.09*bank,'YXZ');
+  if(shot){tilt.y+=shot.side;tilt.z-=shot.roll*.039}
+  if(clip){tilt.x-=clip.lift;tilt.z+=clip.bank;tilt.y+=clip.turn}
   const q=new T.Quaternion().setFromEuler(tilt);
   const fit=gun?.visible&&!fallen&&!ride?grips[gun.userData?.slot]:null;
-  const grip=v(fit?-.10:-.14,shoulder.y-.067,shoulder.z+(fit ? .328 : .31)-recoil*.06);
+  // A two-handed compact pose crosses the sternum. Centre both wrists
+  // and give the forearm clearance over the front of the loose shirts.
+  const closeHands=fit&&[0,9].includes(gun.userData.slot);
+  const grip=v(closeHands?-.026:fit?-.10:-.14,shoulder.y-.067,shoulder.z+(closeHands?.414:fit?.328:.31)-recoil*.06);
   grip.sub(shoulder).applyQuaternion(q).add(shoulder);
+  if(closeHands)grip.z+=.134*smooth(.04,.86,-aim);
   const shoulders=[shoulder,spine(rest[8])];
-  const offsets=fit?.map((anchor,i)=>wristTarget(anchor,i,load).applyQuaternion(q));
+  const offsets=fit?.map((anchor,i)=>wristTarget(anchor,i,handLoad).applyQuaternion(q));
   if(fit){
     grip.x+=.066*load;grip.z+=.060*load;
+    if(clip){grip.y+=clip.up;grip.z-=clip.slide}
     // Bring the whole posed prop into reach before solving either elbow.
     // Reserve some extension for shoulder motion. Moving the wrist alone
     // breaks the contact between a hand and the prop in the other hand.
@@ -224,9 +235,10 @@ export function pose(body,{tumble=null,phase=0,speed=0,duck=0,jump=false,ride=fa
   for(let s of [-1,1]){
     const j=s<0?2:8,k=s<0?4:10,i=s<0?0:1;
     if(fit){
-      reach(bones,i,shoulders[i],fit[i],load,v(.52*s,-1,-.4),offsets[i].add(grip),q)
+      reach(bones,i,shoulders[i],fit[i],handLoad,v(.52*s,-1,-.4),offsets[i].add(grip),q)
     }else{
-      const hand=ducati?v(s*.261,.942,.348):sxv?v(s*.326,1.209,.205):ride?v(s*.286,1.085,.421):
+      const hand=ducati?v(s*.261,.942,.348):sxv?v(s*.326,1.209,.205):
+        velo?v(s*.279,.966,.302):cruiser?v(s*.345,1.028,.230):ride?v(s*.286,1.085,.421):
         v(s<0?-.019:.055,-.108,s<0?-.058:.115-.16*load).applyQuaternion(q).add(grip);
       if(fallen)hand.lerp(v().fromArray(motion,s<0?18:21).add(hip.position),collapse);
       chain(bones,j,shoulders[i],hand,v(.52*s,-1,-.4),v(s,0,0),.313,.248);
@@ -234,7 +246,8 @@ export function pose(body,{tumble=null,phase=0,speed=0,duck=0,jump=false,ride=fa
     }
     const move=run*(1-collapse),fwd=1+(forward-1)*move;
     const depth=motion[k+2]*(1-.19*move),height=Math.max(.104,motion[k+1]);
-    const ankle=ducati?v(.22*s,.501,-.306):sxv?v(.197*s,.471,-.163):ride?v(.284*s,.325,-.08):slide?v(.15*s,.118,s<0?.41:.596):
+    const ankle=ducati?v(.22*s,.501,-.306):sxv?v(.197*s,.471,-.163):
+      velo?v(.228*s,.402,-.344):cruiser?v(.201*s,.343,.134):ride?v(.284*s,.325,-.08):slide?v(.15*s,.118,s<0?.41:.596):
       v(motion[k]+strafe*move*depth*.59+motion[16],height,-.046+depth*fwd+motion[17]);
     const pole=v(ride?.7*s:motion[k+4]*.85+strafe*move*.42,.08,1+motion[k+5]);
     chain(bones,j+3,spine(rest[j+3]),ankle,pole,v(0,-1,0),.413,.401,true);
@@ -249,15 +262,15 @@ export function pose(body,{tumble=null,phase=0,speed=0,duck=0,jump=false,ride=fa
 const contacts=[
   [[-.024,-.066,10,.037,-.001],[ .006,-.088,   23,.042,-.001]], // Vista
   [[-.007,-.082,11,.034, .005],[ .238, .007,'cup',.040, .005]], // Tempest
-  [[-.046,-.084,11,.033, .000],[ .154, .011,'cup',.035, .000]], // Rush
-  [[-.016,-.084,12,.033, .006],[ .258,-.017,'cup',.038, .006]], // Breaker
+  [[-.010,-.062,17,.032, .000],[ .205,-.047,    7,.030, .000]], // Rush
+  [[-.057,-.056,53,.034, .000],[ .365,-.021,'cup',.036, .000]], // Breaker
   [[ .055,-.029,32,.034, .000],[ .247, .018,'cup',.037, .000]], // Meridian
   [[ .087,-.046,14,.035, .018],[ .185,-.069,   10,.027, .000]], // Sunburst
   [[ .069,-.124, 9,.035,-.006],[ .278,-.141,   12,.027,-.002]], // Comet
   [[ .034,-.064,11,.032,-.002],[ .234,-.016,'cup',.039,-.001]], // Monsoon
   [[ .036,-.084,13,.034, .012],[ .257,-.014,'cup',.036, .012]], // Halo
-  [[-.049,-.083,13,.038, .000],[-.015,-.103,   26,.043, .000]], // Torque
-  [[ .048,-.093,13,.032, .002],[ .277,-.007,'cup',.038, .002]]  // Echo
+  [[-.046,-.068,20,.033, .000],[-.020,-.081,   25,.039, .000]], // Torque
+  [[ .009,-.086,23,.032, .000],[ .279,-.014,'cup',.037, .000]]  // Echo
 ];
 const gripScale=v(.95,.86,.82);
 function rotationFromAxes(xAxis,yAxis){

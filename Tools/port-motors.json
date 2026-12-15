@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Strada GT",
+    "reference": "01a276a2-8a6b-703a-a8b8-cf50851739f9",
+    "task": "01a276a3-cfe7-71f6-8dbe-99c846ddd846",
+    "sha256": "7672f36a9821176da0db4a01b3a8d0cb096f1ce238bb1785403bf21cf96d0569"
+  },
+  {
+    "name": "Mesa 4x4",
+    "reference": "01a276a2-a885-7707-b88c-5443d1a9a2bb",
+    "task": "01a276a3-dd3a-72f7-8e9c-a84a8afa1263",
+    "sha256": "cf3cd9f5361e6f02e2d6272e6cb22bc1cb416dae2d3b52fee78cd90db088ba77"
+  },
+  {
+    "name": "City Cab",
+    "reference": "01a276a2-99d3-72e5-9d26-986a592bf610",
+    "task": "01a276a3-f780-73c7-b9ff-1afbed93a796",
+    "sha256": "c203dd82aef2a67f9c8d6a52d0cc20a877183b1d96f6c663034de5a2e56ca1a3"
+  },
+  {
+    "name": "Vector R",
+    "reference": "01a276a2-c5dc-7202-ad65-854e4732a1a9",
+    "task": "01a276a3-ea7e-766e-8cb6-0625921462d1",
+    "sha256": "9795252acc26cc82c0a896e47bb335bf3d1db976ab06f3ddc06fa5a3fd865a91"
+  },
+  {
+    "name": "Outrider",
+    "reference": "01a276a2-e2c0-7092-80b3-f48ece1767be",
+    "task": "01a276a4-0756-74df-ac9d-2de5c135085e",
+    "sha256": "b23a0786e1c4e29ce85fa8dd7a3a7ad9e7bcb264223d63737bd7b11ab62f4f86"
+  },
+  {
+    "name": "Relay",
+    "reference": "01a276a2-b54e-75a4-a50f-b1f485d735a2",
+    "task": "01a276a4-147b-71c2-ae9a-81fdf104ed25",
+    "sha256": "46c8a74a57cfa367d89c3c63f3813c34be9ae5e01bdb9e261bf96c6b2d4d20a2"
+  },
+  {
+    "name": "Zip Sport",
+    "reference": "01a276a3-0806-75a3-8706-00fc5b6f7bc6",
+    "task": "01a276a4-2bea-73fd-9363-39d0a661eff6",
+    "sha256": "0d41d0bb922fb09c711e6aea19abade848ef932b30ff3ad5c68ff3f8ef3cfa96"
+  },
+  {
+    "name": "Velo 900",
+    "reference": "01a276a2-d5ac-7645-8460-bd0bd07d460d",
+    "task": "01a276a4-3d79-732d-b24f-e044244d23b4",
+    "sha256": "77e9b2a6b378ff81b5cea4c5f125ef612dac3934bc56e042fb30fae9315e81a1"
+  },
+  {
+    "name": "Drifter",
+    "reference": "01a276a2-f129-7156-ab28-b689f78ddb89",
+    "task": "01a276a4-2095-743a-bd3d-70fe7d3bd4c2",
+    "sha256": "face7c932e62df90aabbd8812a2d820f8ccc2494662a3eb65cb4b8cd4cc466f8"
+  }
+]
