@@ -1,0 +1,184 @@
+BREAKLINE    /    PORT SOL                       WINDOWS 64-BIT PLAYTEST 19
+=======================================================================
+
+Extract the whole folder before you start. Leave the console window open.
+Use a fresh launcher for this build. An older match will keep its old rules.
+
+PORT SOL TRAFFIC
+  Look for a PortPost van, a Zip Sport wearing number 07, the blue Velo
+  and the black Drifter. Nine vehicles have new Meshy Pro models and
+  mobile close-ups. Steering, damage and driving controls are unchanged.
+
+STREET CAST AND SKYLINE
+  Click the portrait next to your callsign to choose a look. Press V in
+  the match to see the new character in third person. All six characters have
+  new Meshy models. They still play by the same rules.
+  Look up from Sol Plaza for the yellow crane above the finished Foundry.
+  Visit Helios Gallery for three scale models of the original city scenes.
+
+CRASHES AND RIDER EJECTION
+  A hard impact can throw you from a motorcycle. Look for the Ducati on
+  the right at the first spawn or the Aprilia on the left. In the game,
+  try a straight run into a parked car at 90 to 115 km/h. Compare that
+  with a glancing hit at the same speed. The sudden change in velocity
+  determines whether you come off the bike.
+  The camera follows you through the tumble and slide. You can lose HP
+  on impact, when you land and as you slide. Controls return as you get up.
+  Approach a fallen bike and press E or tap Drive to pick it up and ride.
+  Car occupants can be hurt in hard stops. Extreme frontal crashes can
+  throw the driver out. Bent axles reduce grip and steering, and engine
+  damage reduces power. Smoke can appear well before the fire warning.
+
+DRIVING
+  Each model has its own gearbox, brakes, suspension and grip. The bar
+  under your speed shows revs. Release the throttle early for a turn.
+  Tap Space to slide the rear, then release and steer out of the slide.
+  Hold S to brake to a stop and then reverse. On a motorcycle, hold
+  Shift + W for a wheelie. Release Shift to settle the front wheel.
+  On mobile, drag a short distance for gentle steering. Drift applies
+  the handbrake. On bikes, Lift gives throttle and raises the front.
+
+The playable area is 280 by 280 metres. An invisible boundary beyond
+the perimeter streets keeps players, bots and driven vehicles together.
+Through traffic and the rest of the city stay visible.
+
+At the central intersection, enter Tideline Hotel to the northwest, Río
+Club to the southwest or Helios Gallery to the southeast. The minimap
+shows their floors in gold, pink and aqua. Use the wide doors on any
+side or jump through the open window bays. Upper floors stay closed.
+
+All six characters are 6.5% larger on foot. They still share 250 HP and the
+same movement speed. Hit regions follow the head, torso, arms, legs and feet.
+The browser smooths remote movement and small corrections from the host.
+Use a new online invite so both players load the updated game and server.
+
+Host online.cmd             Invite friends over the internet.
+Host online with bots.cmd   Invite friends and add six bots.
+Practice.cmd                Play solo with six bots on this PC.
+Host.cmd                    LAN only, without bots.
+Host with bots.cmd          LAN only, with six bots.
+
+For internet play, keep the Windows PC and console running. The first
+online start downloads the verified Cloudflare helper from GitHub (56 MB).
+Choose COPY INVITE LINK in the PC lobby or copy the full Friend link from
+the console. Include everything after #. Share only with trusted players.
+You can leave the PC at the lobby and play from a phone. Friends just open
+the link in Chrome or Safari. The Play here link only works on the host.
+Ctrl+C in the console ends the match. A new launch creates a new link.
+
+The game opens in a separate Chrome window when Chrome is installed.
+If Chrome is unavailable, the launcher tries Edge and then your default
+browser. You can also copy the Play here address.
+
+Use ENTER MATCH or RESUME for fullscreen keyboard protection. Chrome can
+then send Ctrl + W and Ctrl + Shift + W to the game. F11 alone leaves
+those browser shortcuts active. To play in a window, turn off Fullscreen
+shortcut protection under Controls and hold Z instead of Ctrl to crouch.
+If Chrome asks whether to leave during play, choose Cancel to keep playing.
+To close intentionally, press Esc to open the menu first.
+
+Select the portrait next to your callsign to choose a character. All six
+have the same stats. Press V in the match to see your character.
+
+Hold Ctrl or Z to crouch, or tap C to stay crouched. Tap C again
+to stand. Either Shift key cancels the toggle immediately. C still slides
+while sprinting, then you stand up. Ctrl stays active while held.
+
+Gold plus signs on the minimap mark grenade refills. Walk through one
+to recover two charges, up to three. If full, you leave it for others.
+Shared pickups return after 10 seconds.
+
+Use the top-right arrows in the lobby to preview the Ferrari 348 TB,
+Mercedes-Benz 190 E Evo II, Ducati 748 and Aprilia SXV 550. These are
+the same vehicles parked at Sol Plaza. The preview does not change
+your starting position. Walk beside a vehicle and press E to drive.
+
+Look for the new sidewalk cafes, brick shopfronts and window reflections.
+The beach beyond the seawall is scenery.
+
+Bots have different reaction times and aiming habits. Sidestep or break
+their line of sight to make them lose track of you.
+
+Parked cars and bikes slide and spin when hit. Traffic can be knocked out
+of its lane and will try to steer back. Hard impacts can knock over bins,
+meters, hydrants and streetlights. Buildings and large scenery stay fixed.
+
+Comet and Sunburst destroy a fresh car in three direct hits or a motorcycle
+in two. You can mix hits from both. A damaged vehicle may explode sooner.
+Only the hardest crash in a 0.75-second pileup counts, capped at 15% of
+maximum durability.
+Fire starts at 10% durability. Press E to get out before the timer expires.
+Further hits can destroy it sooner. Motorcycle riders remain exposed.
+
+First player at Sol Plaza
+  Ahead left    Mercedes-Benz 190 E Evo II    Ahead right   Ferrari 348 TB
+  Left          Aprilia SXV 550               Right         Ducati 748
+Approach and press E to drive. These are custom versions using open models.
+They also appear in moving traffic. Another player can get to them first.
+
+Press E at the opening crosswalk to try Comet. Hold right mouse for the
+impact preview. Click once per shot. R loads a round at a time, up to five.
+
+G throws a hand grenade. Hold G to preview its first bounce. Hold right
+mouse too for a short toss. Release G to throw or Q to cancel. The timer
+starts on release and lasts 2.5 seconds. Start with three, no cooldown.
+The blue guide ends at first contact or a burst in flight. On level ground
+the normal throw first bounces about 14 m away and the short toss about
+2 m away. The grenade can keep rolling. It deals 165 damage out to 2.75 m,
+falling to zero at 5.5 m. You can take damage from your own throws.
+
+The starting Tempest is HITSCAN. The server resolves each shot instantly.
+Sunburst and Comet are PROJECTILE pickups. Watch the trail and flight count.
+The HUD shows damage, protection and vehicle hits. Click to cancel a partial
+reload if rounds remain. Practice bots fight everyone, including each other.
+
+Springboard recharges in 7 seconds or immediately after any enemy KO.
+A KO while airborne also stores one extra launch, even during a normal jump.
+Use F once per launch. Spend the stored charge first and the regular one
+second. The reserve lasts until you use it or are eliminated.
+
+Tersla Bullets charges your shots for 5 seconds. Two enemy KOs while charged
+refresh the active duration once. The 15-second cooldown starts on activation.
+
+Press H in the lobby or Esc in the match for graphics settings. High is the
+default. Choose Ultra for more resolution or Performance for a lighter load.
+
+You can copy the invite again from the pause menu. Online play uses a
+temporary Cloudflare Quick Tunnel. A VPN is unnecessary. For trusted
+local networks, the LAN launchers use TCP 7777 or another available port.
+
+ON A PHONE
+Use landscape for a wider view. Select TOUCH in the lobby. First-party
+cookies and WebGL 2 are needed for internet play. Auto graphics adjusts
+resolution to the frame rate. Pause to see resolution, FPS and Reply time
+(how long the host takes to confirm an input). Choose High or Ultra for
+a fixed sharper image or Performance for lower load.
+Drag left half to move and push farther forward to sprint. Drag the right
+half to aim. Hold the large crosshair and drag it to fire while aiming.
+ADS toggles zoom. Hold Frag to preview, release to throw. Skill uses the
+ability you chose. Tap Drive or Take near a vehicle or pickup.
+The top buttons show scores, switch view and open settings. Adjust look
+sensitivity or disable mild aim assist there. The match stays live.
+
+WINDOWS CONTROLS
+  WASD              Move or steer. S brakes and then reverses.
+  Either Shift      Clear crouch toggle. Hold to sprint forward.
+  Ctrl or Z         Hold to crouch. Use Z in a browser window.
+  C                 Toggle crouch. Either control slides at sprint speed.
+  Space             Jump, vault low obstacles or handbrake a vehicle
+  F                 Activate the special selected in the lobby
+  Mouse             Look
+  Left / right      Fire / aim. Hold right to look around while driving.
+  E                 Take a weapon, commandeer a nearby vehicle or exit
+  G                 Hold for grenade preview, release to throw
+  Q / R             Cancel throw or swap weapons / reload
+  V                 Switch first and third person on foot
+  Tab               Hold for the live leaderboard
+  Esc               Menu, sensitivity, audio, invitation. Match continues.
+
+All builds start with 250 HP, the same movement and two weapons. Red dots
+are opponents, blue dots are vehicles and pale dots are pickups. Glowing
+floor rings mark weapons. Jump pads have three mint bars. Shooting ends
+spawn protection. If you are eliminated, you rejoin after three seconds.
+
+Original prototype. See CREDITS.md for asset and software credits.

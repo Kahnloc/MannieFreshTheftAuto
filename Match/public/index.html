@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Breakline — Port Sol</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="touch.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+<section id="lobby">
+  <header><div class="mark"><i></i><i></i><i></i></div> PORT SOL <span> / &nbsp; 09</span>
+    <button id="copyInvite" hidden aria-live="polite">COPY INVITE LINK</button>
+  </header>
+  <nav id="showcase" aria-label="Vehicle preview" hidden>
+    <button id="previousCar" aria-label="Previous vehicle">‹</button>
+    <span><small id="showIndex"></small><b id="showName" aria-live="polite"></b></span>
+    <button id="nextCar" aria-label="Next vehicle">›</button>
+  </nav>
+  <main>
+    <div class="eyebrow"><b></b> ENDLESS DEATHMATCH</div>
+    <h1>BREAK<span>LINE</span></h1>
+    <div class="brief">Free for all &nbsp; <em>◆</em> &nbsp; 3 km² &nbsp; <em>◆</em> &nbsp; 16 players</div>
+    <form id="entry">
+      <label for="handle">CALLSIGN</label>
+      <div class="identity">
+        <input id="handle" maxlength="15" value="Runner" autocomplete="off" spellcheck="false" required pattern="[a-zA-Z0-9_. \-]{1,15}">
+        <button type="button" id="chooseLook" aria-haspopup="dialog" aria-controls="castPicker"><img alt=""><span></span><i>›</i></button>
+      </div>
+      <label for="room" class="room">ROOM CODE</label><input id="room" class="room" maxlength="32" autocomplete="off" required>
+      <label for="tool">SPECIAL<span class="mouseOnly"> &nbsp; / &nbsp; F</span></label>
+      <select id="tool"><option value="0">Dash</option><option value="1">Launch</option><option value="2">Barricade</option><option value="3" selected>Springboard</option><option value="4">Tersla Bullets</option></select>
+      <div id="toolInfo"></div>
+      <button id="go" disabled>LOADING CITY <span>→</span></button>
+      <p id="status"></p>
+    </form>
+  </main>
+  <footer><span><span class="edition">BREAKLINE &nbsp; / &nbsp; PLAYTEST &nbsp; 19 &nbsp; · &nbsp; </span><a href="credits.txt" target="_blank" rel="noopener">CREDITS</a></span>
+    <div id="inputMode" role="group" aria-label="Controls">
+      <button id="mouseMode" aria-pressed="true">MOUSE + KEYS</button>
+      <button id="touchMode" aria-pressed="false">TOUCH</button>
+    </div>
+    <button id="help">CONTROLS <kbd>H</kbd></button>
+  </footer>
+</section>
+<dialog id="castPicker" aria-labelledby="castTitle">
+  <div class="castHead"><h2 id="castTitle">CHOOSE YOUR LOOK</h2><button type="button" id="dismissLook" aria-label="Close">×</button></div>
+  <div id="castGrid"></div>
+</dialog>
+<section id="hud" hidden>
+  <div id="location"><b>PORT SOL</b><span id="district"></span></div>
+  <canvas id="radar" width="162" height="162"></canvas>
+  <div id="rank"></div><div id="feed"></div>
+  <div id="opponents"></div>
+  <div id="vignette"></div><div id="scope"></div>
+  <canvas id="flight" hidden></canvas>
+  <div id="bearing" hidden></div>
+  <div id="reticle"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="hit" hidden><i></i><i></i><i></i><i></i></div>
+  <div id="amount" hidden></div>
+  <div id="refresh" hidden><i></i></div>
+  <div id="toast"></div><div id="prompt"></div>
+  <div id="electric" hidden><span hidden></span><b hidden></b></div>
+  <div id="life"><small id="nick"></small><strong id="hp">250</strong><div id="bar"><i></i></div></div>
+  <div id="loadout">
+    <div id="frags"><kbd>G</kbd><span>FRAG</span><i></i><i></i><i></i><b>3</b></div>
+    <small id="class"></small>
+    <div id="readout">
+      <div id="ballistics"><b id="delivery"></b><span id="mode"></span></div>
+      <div><strong id="ammo"></strong><span id="clip"></span></div>
+    </div>
+    <div id="rounds" hidden><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="reserve"></div><div id="charge" hidden><i></i></div>
+  </div>
+  <div id="ko" hidden></div><div id="score" hidden></div>
+  <div id="tips">SHIFT Sprint &nbsp; · &nbsp; <span id="holdKey">Z</span> Hold crouch &nbsp; · &nbsp; C Toggle crouch &nbsp; · &nbsp; G Grenade &nbsp; · &nbsp; E Take / Drive &nbsp; · &nbsp; V Camera &nbsp; · &nbsp; TAB Scores &nbsp; · &nbsp; ESC Menu</div>
+  <div id="keyWarning" hidden>Hold Z to crouch. Ctrl + W can close this window.</div>
+</section>
+<section id="touchPad" hidden aria-label="Touch controls">
+  <div id="stick" hidden><i></i></div>
+  <div class="dragHint moveHint">↔ &nbsp; DRAG TO MOVE</div>
+  <div class="dragHint lookHint">DRAG TO AIM &nbsp; ↔</div>
+  <div id="touchTop">
+    <button data-key="scores" aria-label="Hold for scores"><svg viewBox="0 0 24 24"><path d="M3 20v-9h6v9m0 0V4h6v16m0 0v-6h6v6M2 20h20"/></svg></button>
+    <button data-key="view" aria-label="Change camera"><svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+    <button data-key="pause" aria-label="Pause and settings"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg></button>
+  </div>
+  <div class="actions">
+    <button data-key="use" hidden>TAKE</button>
+    <div class="foot">
+      <button data-key="fire" class="primary" aria-label="Fire and drag to aim"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1"/><path d="M1 12h5m12 0h5M12 1v5m0 12v5"/></svg></button>
+      <button data-key="aim" aria-pressed="false">ADS</button>
+      <button data-key="jump">JUMP</button>
+      <button data-key="slide">SLIDE</button>
+      <button data-key="special" class="ready">SKILL</button>
+      <button data-key="reload" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M4 6v6h6M4 12a8 8 0 1 1 3 6"/></svg></button>
+      <button data-key="frag">FRAG 3</button>
+      <button data-key="swap">SWAP</button>
+    </div>
+    <div class="drive">
+      <button data-key="gas" class="primary">GAS</button>
+      <button data-key="brake">BRAKE</button>
+      <button data-key="drift">DRIFT</button>
+      <button data-key="wheelie" hidden>LIFT</button>
+    </div>
+  </div>
+</section>
+<aside id="pause" hidden>
+  <div class="panel"><div class="eyebrow"><b></b> PORT SOL &nbsp; / &nbsp; FREE FOR ALL</div>
+  <h2>CONTROLS</h2>
+  <div class="touchGuide">
+    <b>LEFT HALF</b> Drag to move. Push farther forward to sprint. Hold Slide to crouch. Run over gold + markers for two grenades.<br>
+    <b>RIGHT HALF</b> Drag to look. Hold the crosshair to fire and drag it to aim. Tap ADS to zoom.<br>
+    <b>FRAG</b> Hold for the arc. Release to throw. Use ADS for a short toss.<br>
+    <b>DRIVING</b> Drag to steer. Hold Brake to reverse. Use Drift to slide or Lift to wheelie on a bike.<br>
+    <b>TOP ROW</b> Hold for scores, change camera or open this menu.
+  </div>
+  <div class="controls">
+    <span>Move · Drive</span><b>W A S D</b><span>Sprint · Bike wheelie</span><b>Shift + W</b>
+    <span>Jump · Vault · Handbrake</span><b>Space</b><span>Crouch · Slide at speed</span><b>Hold Ctrl or Z · Toggle C</b>
+    <span>Special ability</span><b>F</b>
+    <span>Hold to preview · Release to throw</span><b>G</b>
+    <span>Short toss · Cancel throw</span><b>G + RMB · Q</b>
+    <span>Fire · Aim · Free look in vehicle</span><b>LMB / RMB</b>
+    <span>Pick up · Enter · Exit</span><b>E</b><span>Reload · Swap</span><b>R / Q</b>
+    <span>Change view · Leaderboard</span><b>V / Tab</b>
+  </div>
+  <div class="guide"><b>TEMPEST</b> Hitscan. Shots register instantly.<br>
+    <b>COMET</b> Hold RMB for the arc. Click once per shot. Reload one round at a time.<br>
+    <b>FRAGS</b> Release G to start the 2.5s timer. Run over a gold + to restore two charges, up to three.<br>
+    <b>SPRINGBOARD</b> Sprint, jump, slide, then F for maximum range. A/D steers. Every KO resets the 7s cooldown. Airborne KOs bank one extra launch.<br>
+    <b>TERSLA BULLETS</b> Slow targets by 35% for 3s or Springboard flyers by 50% for 5s. Two KOs restore the 5s charge once. Recharges in 15s.</div>
+  <div id="prefs"><label>Graphics <select id="quality"><option value="high">High</option><option value="ultra">Ultra</option><option value="fast">Performance</option></select></label>
+    <label>Lighting <select id="lighting"><option value="day">Daylight</option><option value="dusk">Sunset</option><option value="night">Wet night</option></select></label>
+    <div id="renderInfo" hidden></div>
+    <label class="mouseOnly">Mouse sensitivity <input type="range" id="sens" min=".3" max="2.5" value="1" step=".05"></label>
+    <label class="mouseOnly"><span id="guardLabel">Fullscreen shortcut protection</span><input type="checkbox" id="protectKeys" checked></label>
+    <p class="mouseOnly" id="guardHelp">In a window, hold Z to crouch. Ctrl + W can close the game. Press Esc before leaving the match.</p>
+    <label class="touchOnly">Look sensitivity <input type="range" id="swipe" min=".3" max="2.5" value="1" step=".05"></label>
+    <label class="touchOnly">Mild aim assist <input type="checkbox" id="assist" checked></label>
+  <label>Sound <input type="range" id="volume" min="0" max="1" value=".48" step=".02"></label></div>
+  <div id="invitebox"><input readonly aria-label="Friend link" id="invitelink"><button id="share">COPY LINK</button></div>
+  <button id="resume">BACK</button><small id="playing">MATCH STAYS LIVE</small></div>
+</aside>
+<script type="module" src="client.mjs"></script>
+</body></html>

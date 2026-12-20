@@ -1,0 +1,31 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../Match/public/lib/three.js';
+import {blastEffects} from '../Match/public/blast.mjs';
+import {prepareSurfaces} from '../Match/public/surface-loading.mjs';
+
+for(const mobile of [false,true])test('Idle effect programs use one tile, stay hidden and reuse live slots on '+(mobile?'touch':'desktop'),async()=>{
+  const scene=new T.Scene(),camera=new T.PerspectiveCamera();
+  const fx=blastEffects(scene,camera,mobile);
+  const entries=()=>scene.children.filter(o=>o.material.isShaderMaterial);
+  const [plume,mark]=entries();
+  assert.equal(entries().length,2);
+  assert.equal(plume.material.uniforms.noiseMap.value,fx.tile);
+  assert.equal(mark.material.uniforms.tile.value,fx.tile);
+  const uploads=[];
+  await prepareSurfaces({initTexture:t=>uploads.push(t)},scene,mobile,async()=>{});
+  assert.deepEqual(uploads,[fx.tile]);
+  for(let i=0;i<50;i++)fx.update(1/60);
+  assert(!plume.visible&&!mark.visible);
+  assert(scene.children.every(o=>!o.visible||o.count===0));
+  const point=new T.Vector3(2,.25,-6);
+  fx.boom(point,true,false,false,-1);
+  fx.update(.02);
+  assert(plume.visible&&mark.visible);
+  assert.deepEqual(mark.position.toArray(),[2,.039,-6]);
+  assert(plume.material.uniforms.alpha.value>0);
+  for(let n=0;n<20;n++)fx.boom(point,true,false,false,-1);
+  assert.equal(entries().length,mobile?27:64);
+  for(let i=0;i<920;i++)fx.update(1/60);
+  assert(scene.children.every(o=>!o.visible||o.count===0));
+});
