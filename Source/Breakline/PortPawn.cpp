@@ -72,6 +72,7 @@ void APortPawn::BeginPlay()
     }
     File.Empty();
     if(BuildCity())Connect();
+    else UE_LOG(LogTemp,Error,TEXT("Port Sol load failed: %s"),*Status);
 }
 
 void APortPawn::Connect()
@@ -80,18 +81,29 @@ void APortPawn::Connect()
     FParse::Value(FCommandLine::Get(),TEXT("MatchHost="),Host);
     FParse::Value(FCommandLine::Get(),TEXT("Room="),Room);
     FParse::Value(FCommandLine::Get(),TEXT("Runner="),Name);
+    bThird=FParse::Param(FCommandLine::Get(),TEXT("ThirdPerson"));
+    UE_LOG(LogTemp,Display,TEXT("Port Sol loaded. Starting match connection."));
+    if(Host.StartsWith(TEXT("127.0.0.1:")))BeginReview();
     if(Room.IsEmpty()){Status=TEXT("Launch with Join.cmd and the host's invitation.");return;}
     Status=TEXT("Connecting to ")+Host;
     FModuleManager::LoadModuleChecked<FWebSocketsModule>(TEXT("WebSockets"));
-    Socket=FWebSocketsModule::Get().CreateWebSocket(TEXT("ws://")+Host+TEXT("/play"),FString());
+    // libwebsockets omits the port in Origin even for non-default ports.
+    TMap<FString,FString> Headers;
+    Headers.Add(TEXT("X-Port-Sol-Client"),TEXT("Unreal5"));
+    Socket=FWebSocketsModule::Get().CreateWebSocket(TEXT("ws://")+Host+TEXT("/play"),FString(),Headers);
     Socket->OnConnected().AddWeakLambda(this,[this,Room,Name](){
+        UE_LOG(LogTemp,Display,TEXT("Port Sol connected."));
         FObj Join=MakeShared<FJsonObject>();
         Join->SetStringField(TEXT("type"),TEXT("join"));
+        Join->SetNumberField(TEXT("flow"),1);
         Join->SetStringField(TEXT("room"),Room);
         Join->SetNumberField(TEXT("version"),1);
         int32 Special=0;
         FParse::Value(FCommandLine::Get(),TEXT("Special="),Special);
         Join->SetNumberField(TEXT("tool"),FMath::Clamp(Special,0,FPortTersla::Tool));
+        int32 LookId=-1;
+        if(FParse::Value(FCommandLine::Get(),TEXT("LookId="),LookId)&&LookId>=0&&LookId<6)
+            Join->SetNumberField(TEXT("lookId"),LookId);
         Join->SetStringField(TEXT("name"),Name);
         FString Wire;
         FJsonSerializer::Serialize(Join.ToSharedRef(),TJsonWriterFactory<>::Create(&Wire));
@@ -99,10 +111,18 @@ void APortPawn::Connect()
     });
     Socket->OnMessage().AddUObject(this,&APortPawn::Receive);
     Socket->OnConnectionError().AddWeakLambda(this,[this](const FString& Error){
+        UE_LOG(LogTemp,Warning,TEXT("Match connection failed: %s"),*Error);
+#if WITH_EDITOR
+        if(ReviewViews.IsValid())FPlatformMisc::RequestExit(false);
+#endif
         Status=TEXT("Connection failed. Check the host and relaunch. ")+Error;
         Me.Reset();
     });
     Socket->OnClosed().AddWeakLambda(this,[this](int32 Code,const FString& Reason,bool){
+        UE_LOG(LogTemp,Display,TEXT("Match closed (%d) %s"),Code,*Reason);
+#if WITH_EDITOR
+        if(ReviewViews.IsValid())FPlatformMisc::RequestExit(false);
+#endif
         Status=FString::Printf(TEXT("Disconnected (%d) %s. Relaunch to rejoin."),Code,*Reason);
         Me.Reset();
     });
@@ -131,9 +151,44 @@ void APortPawn::Receive(const FString& Wire)
     if(Packet->GetStringField(TEXT("type"))==TEXT("hello")){Self=Packet->GetIntegerField(TEXT("id"));return;}
     if(Packet->GetStringField(TEXT("type"))!=TEXT("state"))return;
     Snapshot=Packet;
+    const double Arrived=FPlatformTime::Seconds();
+    // Interpolate one update behind the server on unoccupied traffic.
+    // Never interpolate a wrap across the map, a wreck or a takeover.
+    auto Remember=[this,Arrived](int32 Id,double X,double Z){
+        const auto* Old=Cars.Find(Id);
+        if(!Old)return;
+        auto& S=TrafficSamples.FindOrAdd(Id);
+        const double Remaining=FMath::Clamp(1.-20.*(Arrived-S.Began),0.,1.);
+        const FVector Error=FVector(Z-(*Old)->GetNumberField(TEXT("z")),
+            (*Old)->GetNumberField(TEXT("x"))-X,0.)*100.+S.Offset*Remaining;
+        S.Offset=Error.SizeSquared()<400.*400.?Error:FVector::ZeroVector;
+        S.Began=Arrived;
+    };
     for(const auto& Item : Packet->GetArrayField(TEXT("cars"))){
         const auto& C=Item->AsObject();
-        Cars.Add(C->GetIntegerField(TEXT("id")),C);
+        const int32 Id=C->GetIntegerField(TEXT("id"));
+        if(C->GetNumberField(TEXT("auto"))>0&&!C->GetIntegerField(TEXT("driver"))&&!C->GetIntegerField(TEXT("down")))
+            Remember(Id,C->GetNumberField(TEXT("x")),C->GetNumberField(TEXT("z")));
+        else TrafficSamples.Remove(Id);
+        Cars.Add(Id,C);
+    }
+    const TArray<TSharedPtr<FJsonValue>>* Stream=nullptr;
+    if(Packet->TryGetArrayField(TEXT("flow"),Stream)){
+        const auto& Values=*Stream;
+        for(int32 I=0;I+6<Values.Num();I+=7){
+            const int32 Id=int32(Values[I]->AsNumber());
+            auto* Existing=Cars.Find(Id);
+            if(!Existing)continue;
+            const double X=Values[I+1]->AsNumber()*.01,Z=Values[I+2]->AsNumber()*.01;
+            Remember(Id,X,Z);
+            const auto& C=*Existing;
+            C->SetNumberField(TEXT("x"),X);
+            C->SetNumberField(TEXT("z"),Z);
+            C->SetNumberField(TEXT("a"),Values[I+3]->AsNumber()*.0001);
+            C->SetNumberField(TEXT("s"),Values[I+4]->AsNumber()*.01);
+            C->SetNumberField(TEXT("braking"),Values[I+5]->AsNumber()*.001);
+            C->SetNumberField(TEXT("lean"),Values[I+6]->AsNumber()*.001);
+        }
     }
     TSet<int32> PresentPlayers;
     ChargedPlayers.Reset();
@@ -146,7 +201,7 @@ void APortPawn::Receive(const FString& Wire)
         const bool ResetView=bFirst || (Me.IsValid() && Me->GetIntegerField(TEXT("down"))>0 && P->GetIntegerField(TEXT("down"))==0);
         const int32 Car=P->GetIntegerField(TEXT("car"));
         if(ResetView){
-            Yaw=P->GetNumberField(TEXT("a"));Pitch=0;bFirst=false;
+            Yaw=P->GetNumberField(TEXT("a"));Pitch=ReviewViews.IsValid()?P->GetNumberField(TEXT("p")):0.;bFirst=false;
             Centre=FVector(-P->GetNumberField(TEXT("z")),P->GetNumberField(TEXT("x")),P->GetNumberField(TEXT("y")))*100.;
             Contact.Reset();Points=Kick=Confirm=Red=AimBlend=ReloadBlend=SwapTime=0;LastGun=-1;DirectTime=-10.;
         }
@@ -549,6 +604,7 @@ void APortPawn::Tick(float Dt)
         PC->ConsoleCommand(TEXT("quit"));return;
     }
     if(!Me.IsValid()||!Snapshot.IsValid()||!Socket.IsValid()||!Socket->IsConnected())return;
+    if(ReviewViews.IsValid()){CaptureReview(Dt);return;}
     const auto* Client=GetWorld()->GetGameViewport();
     if(Client&&Client->Viewport&&!Client->Viewport->HasFocus()){
         bCrouchToggle=false;
@@ -556,6 +612,7 @@ void APortPawn::Tick(float Dt)
         return;
     }
     if(PC->WasInputKeyJustPressed(EKeys::V))bThird=!bThird;
+    if(PC->WasInputKeyJustPressed(EKeys::L))SetLighting((LightingPreset+1)%3);
     bScores=PC->IsInputKeyDown(EKeys::Tab);
     Held=0;
     auto Bind=[&](FKey Key,int32 Mask){
@@ -618,5 +675,25 @@ void APortPawn::Tick(float Dt)
 void APortPawn::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
 {
     OutResult.Location=CameraPos;OutResult.Rotation=View;OutResult.FOV=Lens;
+    // PortScene calculates horizontal FOV at 16:9. Recover the intended
+    // vertical angle on every display, including packaged gameplay.
+    bool VerticalLens=bThird;
+#if WITH_EDITOR
+    VerticalLens|=ReviewIndex>=0;
+#endif
+    if(VerticalLens){
+        OutResult.AspectRatio=16.f/9.f;
+        OutResult.AspectRatioAxisConstraint=AspectRatio_MaintainYFOV;
+    }
+    OutResult.PostProcessBlendWeight=1.f;
+    auto& Settings=OutResult.PostProcessSettings;
+    Settings.bOverride_BloomIntensity=true;
+    Settings.BloomIntensity=LightingPreset==2?.69f:LightingPreset==1?.52f:.34f;
+    Settings.bOverride_ScreenSpaceReflectionQuality=true;
+    Settings.ScreenSpaceReflectionQuality=96.f;
+    Settings.bOverride_ScreenSpaceReflectionIntensity=true;
+    Settings.ScreenSpaceReflectionIntensity=98.f;
+    Settings.bOverride_ScreenSpaceReflectionMaxRoughness=true;
+    Settings.ScreenSpaceReflectionMaxRoughness=.64f;
 }
 

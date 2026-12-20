@@ -1,8 +1,9 @@
 import * as T from './lib/three.js';
 import {rng} from './city.mjs';
+import {tideline} from './venues.mjs';
 
 export const STONE=0,ALLOY=1,CURTAIN=2,VENT=3,LIGHT=4,GLAZING=5,CANVAS=6,PLASTER=7,
-  GARDEN=8,HOTEL=9,CLUB=10,ART=11,FAN=12,SHUTTER=13,OFFICE=14,RAIL=15;
+  GARDEN=8,HOTEL=9,CLUB=10,ART=11,FAN=12,SHUTTER=13,OFFICE=14,RAIL=15,POOL=16;
 const steel=0x8c989b,graphite=0x212c34,sand=0xe9dfc7,bronze=0xb48c59;
 
 // Three original landmark panels and a row of hanging foliage. Keeping the
@@ -89,6 +90,70 @@ function marquee(part,y,width,out,style,edge){
 }
 
 // Landmarks keep their silhouette at medium range, even on the fast profile.
+// A continuous canopy wraps around the TideLine entrance. Its outside
+// radius stays tangent to both street fronts. The inner sections overlap
+// the fascia and the entire projection clears the playable ground floor.
+function hotelCanopy(b,part,span,axis){
+  const corner=b.frontX*b.frontZ*(axis?-1:1),inset=2.83,arc=13;
+  const width=span-inset;
+  function fascia(y,outer,depth,height,color,finish){
+    const center=outer-depth*.5;
+    if(axis){
+      // Stop at the bronze uprights rather than sealing the east atrium
+      // behind a continuous neon band. The corner radius is unchanged.
+      for(const s of [-1,1]){
+        const end=span/2-(s===corner?inset:0);
+        part(s*(end+4.27)/2,y,center,end-4.27+.04,height,depth,color,finish);
+      }
+      return;
+    }
+    part(-corner*inset*.5,y,center,width+.04,height,depth,color,finish);
+    const angle=Math.PI/(arc*2);
+    const sectionWidth=2*(inset+outer)*Math.tan(angle*.5)+.009;
+    for(let j=0;j<arc;j++){
+      const a=(j+.5)*angle;
+      const u=span*.5-inset+(inset+center)*Math.sin(a);
+      const reach=(inset+center)*Math.cos(a)-inset;
+      part(corner*u,y,reach,sectionWidth,height,depth,color,finish,0,0,corner*a);
+    }
+  }
+  fascia(5.09,3.64,3.86,.77,0xc8b2a6,PLASTER);
+  fascia(5.1,3.77,.18,.497,0x46273c,ALLOY);
+  for(const y of [4.925,5.265])fascia(y,3.827,.099,.071,0xff3089,LIGHT);
+  fascia(5.56,3.22,3.38,.246,sand,PLASTER);
+  fascia(5.62,3.275,.087,.064,0xffb679,LIGHT);
+  for(let j=-3;j<=3;j++){
+    const u=-corner*inset*.5+j*width/7;
+    if(axis&&Math.abs(u)<4.57)continue;
+    part(u,4.694,2.29,.723,.044,.168,0xffd5a1,LIGHT);
+  }
+}
+
+function hotelEntrance(part){
+  const smoked=0x483e39,champagne=0xc89e69;
+  // A double-height bronze reveal. Its ends line up with existing solid
+  // jambs. At street height the jamb finishes belong to the lobby mesh.
+  for(const s of [-1,1]){
+    part(4.067*s,7.301,1.97,.791,5.353,4.11,smoked,ALLOY);
+    part(3.663*s,7.314,2.143,.084,5.378,3.598,champagne,ALLOY);
+    for(let i=0;i<5;i++)
+      part(s*(3.746+i*.157),7.301,4.057,.075,5.353,.138,i%2?bronze:champagne,ALLOY);
+    part(s*3.616,7.146,3.901,.034,4.97,.051,0xffd598,LIGHT);
+    for(const u of [5.39,7.469]){
+      part(s*u,7.742,1.299,2.067,4.607,2.64,0x374247,OFFICE);
+      part(s*u,7.743,2.657,.073,4.593,.12,smoked,ALLOY);
+    }
+  }
+  part(0,9.936,2.137,9.067,.684,4.24,smoked,ALLOY);
+  part(0,10.209,4.284,9.108,.11,.16,champagne,ALLOY);
+  part(0,9.695,4.267,9.063,.095,.12,bronze,ALLOY);
+  for(let j=0;j<14;j++){
+    part(0,9.553,.441+.27*j,7.305,.091,.136,j%3===1?champagne:bronze,ALLOY);
+  }
+  // Recess both diffusers into the undersides of their support slats.
+  for(const j of [4,11])part(0,9.489,.441+.27*j,7.22,.056,.025,0xffc17b,LIGHT);
+}
+
 function landmark(b,part,span,axis){
   const {h,venue}=b;
   // A bevel bridges the two street elevations where the continuous marquee
@@ -98,18 +163,24 @@ function landmark(b,part,span,axis){
     if(!axis)part(side*(span+out)*.5,y,out*.5,out*Math.SQRT2+.027,height,depth,tint,finish,0,0,side*Math.PI/4);
   }
   if(venue==='hotel'){
-    marquee(part,8.32,13.4,1.39,HOTEL,bronze);
+    hotelCanopy(b,part,span,axis);
+    if(axis){
+      hotelEntrance(part);
+      marquee(part,h-1.646,10.18,3.199,HOTEL,bronze);
+    }else marquee(part,8.32,13.4,1.39,HOTEL,bronze);
     for(const side of [-1,1]){
-      const u=side*(span*.326);
+      const u=side*(span*.357);
       part(u,13.27,.396,1.76,16.75,1.12,0x145458,VENT);
       for(const a of [-1,1])part(u+.732*a,13.34,1.15,.175,17.02,.91,bronze,ALLOY);
       for(let j=0;j<3;j++){
         const y=11.31+6.8*j;
-        part(u,y,.812,span*.211,.28,2.01,sand,PLASTER);
-        planter(part,u,y+.307,span*.209,1.91);
+        // Leave the central .572 of the elevation clear for the suites.
+        part(u,y,.812,span*.114,.28,2.01,sand,PLASTER);
+        planter(part,u,y+.307,span*.112,1.91);
       }
     }
     for(let y=24.9;y<h-2;y+=13.6){
+      if(y<tideline.base+(axis?tideline.east:tideline.south)*tideline.step)continue;
       part(0,y,.43,span*.715,.52,1.31,graphite,VENT);
       part(0,y+.34,.5,span*.733,.166,1.52,bronze,ALLOY);
       planter(part,0,y+.678,span*.642,1.52);

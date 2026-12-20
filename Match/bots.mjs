@@ -269,6 +269,10 @@ export class ArenaBot{
       for(const b of m.brains.values()){
         if(b!==this&&b.inView&&b.target===q.id&&!m.people.get(b.id)?.down)crowd++;
       }
+      // The dining screens now expose long sight lines into ongoing duels.
+      // A distant bystander in a busy match should usually look elsewhere
+      // before joining one, even while another contact is in memory.
+      if(crowd&&m.bots.size>=5&&d>18&&!retaliation&&this.target!==q.id&&now<this.searchUntil)continue;
       const pressure=crowd*(d<9||retaliation?14:40)+Math.max(0,crowd-1)*30;
       const priority=35-d*.42+facing*5+(retaliation?21:0)
         +(this.target===q.id?12:0)-pressure+this.rand()*4;
@@ -371,13 +375,17 @@ export class ArenaBot{
         for(const bot of m.brains.values())if(bot.visit?.venue===v)users++;
         for(const door of v.doors){
           const d=dist(p,door);
-          if(!room&&(d>range||d>18&&this.patrolIndex%3===0))continue;
-          const cost=d+users*14;
+          // Every third patrol stays local. At 21–25 metres from a street
+          // centerline the near doors are still on the current block.
+          if(!room&&(d>range||d>25&&this.patrolIndex%3===0))continue;
+          // The diner aisle is narrow and tucked behind two rows of
+          // booths. Prefer it for nearby arrivals, not a cross-town route.
+          const cost=d+users*14+(door.diner?Math.max(0,d-6):0);
           if(cost<best){venue=v;entry=door;best=cost}
         }
       }
       if(venue){
-        const exits=venue.doors.filter(door=>door!==entry);
+        const exits=venue.doors.filter(door=>door!==entry&&!door.diner);
         const exit=exits[this.patrolIndex%exits.length];
         const lanes=venue.goals.filter(q=>dist(q,entry)>7&&dist(q,exit)>7);
         const stop=lanes.length?lanes[this.patrolIndex%lanes.length]:venue;

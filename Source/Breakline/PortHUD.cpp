@@ -10,6 +10,9 @@ void APortHUD::DrawHUD()
     Super::DrawHUD();
     APortPawn* PawnView=Cast<APortPawn>(GetOwningPlayerController()->GetPawn());
     if(!PawnView||!Canvas)return;
+#if WITH_EDITOR
+    if(PawnView->ReviewIndex>=0)return;
+#endif
     const float W=Canvas->SizeX,H=Canvas->SizeY,X=W*.5f,Y=H*.5f;
     const FLinearColor Mint(.18f,1,.73f),Gold(1,.57f,.17f),White(1,1,1),Dim(.61f,.72f,.79f),Ink(.006f,.016f,.033f,.86f);
     auto Label=[&](const FString& Line,float L,float T,FLinearColor C,float Size=1.f){
@@ -287,9 +290,12 @@ void APortHUD::DrawHUD()
                 }
             }
             if(Burn)Label(FString::Printf(TEXT("E  EXIT NOW     FIRE   %.1f s"),Burn/60.f),W-295,H-60,Gold,1.1f);
-            else Label(TEXT("SPACE   DRIFT"),W-295,H-60,White);
+            else {
+                Label(TEXT("SPACE   DRIFT"),W-295,H-60,White);
+                Label(TEXT("E   EXIT VEHICLE"),W-169,H-60,Gold);
+            }
         }
-        if(!P->Prompt.IsEmpty()){
+        if(Vehicle<0&&!P->Prompt.IsEmpty()){
             // The full vehicle name can exceed the width of the old prompt.
             float Width=0.f,Height=0.f;
             GetTextSize(P->Prompt,Width,Height,GEngine->GetMediumFont(),1.f);

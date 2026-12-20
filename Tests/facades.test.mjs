@@ -21,10 +21,15 @@ test('each open building has two street landmarks and clear ground-floor sightli
     }
     for(const {id,x,z,w,d} of world.venues){
       // Include projecting canopies and the space outside every entrance.
-      const lot=new T.Box3(new T.Vector3(x-w/2-2.5,0,z-d/2-2.5),
-        new T.Vector3(x+w/2+2.5,150,z+d/2+2.5));
+      const overhang=id==='hotel'?4.4:2.5;
+      const lot=new T.Box3(new T.Vector3(x-w/2-overhang,0,z-d/2-overhang),
+        new T.Vector3(x+w/2+overhang,150,z+d/2+overhang));
       const facade=surfaces.filter(({bounds})=>lot.intersectsBox(bounds));
       assert.equal(facade.filter(p=>p.style===panels[id]).length,2,id+' '+quality);
+      if(id==='hotel'){
+        const logo=facade.find(p=>p.style===HOTEL&&p.bounds.min.x>x+w/2+3.1);
+        assert(logo&&logo.bounds.min.y>44.12&&logo.bounds.max.y<47.52);
+      }
       assert(facade.every(p=>p.bounds.min.y>4.6),id+' has trim in the playable floor');
     }
     assert(surfaces.some(p=>p.style===GARDEN));

@@ -14,9 +14,44 @@ function electricHit(p,strong,event){
   if(!p.down&&p.hp>0)applySlow(p,strong);
   event.slow=p.hp>0?p.slow:0;event.slowPct=p.hp>0?p.slowPct:0
 }
+// One spatial index per room. Bucket membership follows each individual
+// movement, including the wrap at the far ends of the city. Final contact
+// resolution still tests exact vehicle shapes in the original ID order.
+class TrafficGrid{
+  cells=new Map();
+  nearby=[];
+  key(c){return Math.floor(c.x/32)+128*Math.floor(c.z/32)}
+  add(c,key){
+    let row=this.cells.get(key);
+    if(!row)this.cells.set(key,row=[]);
+    row.push(c)
+  }
+  reset(cars){
+    for(const bucket of this.cells.values())bucket.length=0;
+    for(const c of cars)if(!c.down)this.add(c,this.key(c))
+  }
+  moved(c,from){
+    const to=this.key(c);
+    if(to===from)return;
+    const row=this.cells.get(from);
+    row.splice(row.indexOf(c),1);this.add(c,to)
+  }
+  around(c,east,reach){
+    const side=7+(Math.abs(c.s)+Math.abs(c.drift))*DT;
+    const rx=east?Math.max(side,reach):side,rz=east?side:Math.max(side,reach);
+    const result=this.nearby;result.length=0;
+    for(let x=Math.floor((c.x-rx)/32);x<=Math.floor((c.x+rx)/32);x++)
+      for(let z=Math.floor((c.z-rz)/32);z<=Math.floor((c.z+rz)/32);z++){
+        const row=this.cells.get(x+128*z);
+        if(row)for(const other of row)if(c!==other)result.push(other)
+      }
+    return result.sort((a,b)=>a.id-b.id)
+  }
+}
 export class Match{
   constructor(seed=Date.now()){
     this.w=city();this.cars=this.w.cars.map(makeCar);this.people=new Map();this.tick=0;
+    this.trafficGrid=new TrafficGrid();
     this.rand=rng(seed);this.events=[];this.missing={};this.shots=[];this.frags=[];this.next=1;this.bots=new Set();
     this.changed=new Set();this.shotId=0;
     this.impacts=new WeakMap();
@@ -440,10 +475,30 @@ export class Match{
     // Traffic has alternating priority at intersections and brakes for players.
     const lights=(this.tick%1080)/60;
     const persons=[...this.people.values()].filter(p=>!p.down&&p.car<0);
+    const grid=this.trafficGrid;
+    grid.reset(this.cars);
+    // Keep a crossing reserved until the last car actually clears the path.
+    // Vehicles already past the stop line must be allowed to finish even
+    // when the signal changes during acceleration.
+    const crossings=new Map();
+    for(const q of this.cars){
+      if(!q.auto||q.down||q.driver)continue;
+      const ix=Math.round(q.x/125),iz=Math.round(q.z/125);
+      const dx=q.x-125*ix,dz=q.z-125*iz;
+      if(Math.abs(dx)>=13.5||Math.abs(dz)>=13.5)continue;
+      const heading=this.w.cars[q.id]?.[2]??q.a;
+      const horizontal=Math.abs(Math.sin(heading))>.5;
+      const progress=horizontal?dx*Math.sign(heading):heading===0?-dz:dz;
+      if(progress>=7)continue;
+      const key=ix+32*iz;
+      crossings.set(key,(crossings.get(key)||0)|(horizontal?1:2))
+    }
     for(let c of this.cars){
       if(c.driver||c.down)continue;
       if(c.skid||(!c.auto&&(c.s||c.drift||c.spin))){
+        const cell=grid.key(c);
         const hit=coastCar(c,this.w,this.cars);
+        grid.moved(c,cell);
         if(hit)this.impact(c,hit);
         this.changed.add(c.id);
         continue
@@ -464,13 +519,18 @@ export class Match{
       // stopping distance when someone steps into a lane at the last moment.
       const comfortable=setup.stop*.39,reach=9+old*.58+old*old/(2*comfortable);
       let target=c.auto*power,emergency=Math.abs(turn)>=.8;
-      if(!green&&stopAt>=13.5)target=Math.min(target,Math.sqrt(2*comfortable*Math.max(0,stopAt-15.25)));
-      for(const group of [this.cars,persons])for(const q of group){
+      if(stopAt>=13.5){
+        const key=Math.round(c.x/125)+32*Math.round(c.z/125);
+        if(!green||(crossings.get(key)&(east?2:1)))
+          target=Math.min(target,Math.sqrt(2*comfortable*Math.max(0,stopAt-15.25)))
+      }
+      const local=grid.around(c,east,reach);
+      for(const group of [local,persons])for(const q of group){
         if(q===c||q.down||Math.abs(c[across]-q[across])>=2.15)continue;
         const ahead=(q[along]-c[along])*dir;
         if(ahead<=0||ahead>=reach)continue;
-        const leader=group===this.cars?Math.max(0,q.s*Math.cos(q.a-heading)):0;
-        const space=group===this.cars?(fleet[c.t][6]+fleet[q.t][6])*.5+1.27:fleet[c.t][6]*.5+1.68;
+        const leader=group===local?Math.max(0,q.s*Math.cos(q.a-heading)):0;
+        const space=group===local?(fleet[c.t][6]+fleet[q.t][6])*.5+1.27:fleet[c.t][6]*.5+1.68;
         const room=ahead-space;
         if(room<.08)emergency=true;
         target=Math.min(target,Math.sqrt(leader**2+2*comfortable*Math.max(0,room-.39*old)))
@@ -481,12 +541,14 @@ export class Match{
       if(c.s<.08&&(emergency||target<.06))c.s=0;
       c.braking+=(Number(emergency||change<-.52||target<.1)-c.braking)*.28;
       c.lean+=(clamp(turn*old*.12,-.57,.57)-c.lean)*.16;
+      const cell=grid.key(c);
       if(c.s>0){
-        const hit=advanceCar(c,this.w,this.cars);
+        const hit=advanceCar(c,this.w,local);
         if(hit)this.impact(c,hit)
       }
+      if(!c.down&&dir*c[along]>edge-5)c[along]=-dir*(edge-6);
+      grid.moved(c,cell);
       if(c.down)continue;
-      if(dir*c[along]>edge-5)c[along]=-dir*(edge-6);
       if(this.tick%3===0)this.changed.add(c.id)
     }
   }

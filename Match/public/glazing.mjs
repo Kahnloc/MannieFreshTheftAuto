@@ -1,3 +1,4 @@
+import {officeDetail} from './office-detail.mjs';
 export const utils=`
   float rand2(vec2 p){
     vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
@@ -21,6 +22,9 @@ export const officePanes=`
   float cosV=clamp(abs(dot(viewRay,axis)),.04,1.);
   float grazing=pow(1.-cosV,3.);
   vec2 slope=vec2(dot(viewRay.xz,tangent),viewRay.y)/(scale*cosV);
+  vec2 bayPitch=slope, bayUV=local, bayID=cell, bayFootprint=aa;
+  float baySeed=seed*7.35;
+  ${officeDetail}
   vec2 tBox=mix(local,1.-local,step(vec2(0.),slope))/max(vec2(.0001),abs(slope));
   float depth=min(4.6,min(tBox.x,tBox.y));
   vec2 atWall=clamp(local+slope*depth,0.,1.);
@@ -65,13 +69,14 @@ export const officePanes=`
   float polished=border.x*border.y*rail*(1.-abs(axis.y));
   float reveals=mix(.45,1.,smoothstep(0.,.19,rim.y))*mix(.65,1.,smoothstep(0.,.12,rim.x));
   float dirt=texture2D(concreteMap,face*vec2(.27,.087)).g;
+  room*=bayShade*bayRecess;
   vec3 glassColor=mix(room*reveals,diffuseColor.rgb*.50,band);
   vec3 trim=mix(vec3(.055,.067,.071),vec3(.31,.287,.245),step(.64,seed));
   float bevel=smoothstep(.002,.016,rim.x);
   vec3 backing=mix(trim*(.55+.85*bevel),glassColor,polished);
   diffuseColor.rgb=mix(backing,diffuseColor.rgb,abs(axis.y))*(.862+.364*dirt);
   vec3 paneLight=reflection*coating*polished*(.30+.53*grazing+.19*sheet)*(1.-.23*band);
-  paneLight+=room*polished*.43*(1.-band);
+  paneLight+=(room*.43+bayStrip*.39)*polished*(1.-band);
 `;
 
 export const offices=`

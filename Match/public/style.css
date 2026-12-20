@@ -69,7 +69,7 @@ aside{display:grid;place-items:center;background:#06132794;backdrop-filter:blur(
 h2{font-size:44px;margin:19px 0;transform:skew(-6deg)}
 .controls{display:grid;grid-template-columns:1fr max-content;gap:12px;font-size:14px;color:#dce3f1;font-weight:400}
 .controls b{text-align:right;color:white}#prefs{margin:22px 0 12px;border-top:1px solid #ffffff44;padding-top:14px}#prefs label{display:flex;align-items:center;justify-content:space-between;margin:5px 0;letter-spacing:.6px;font-size:13px}#prefs input{accent-color:var(--pop)}
-#prefs #quality{font:600 12px Arial;width:128px;padding:4px 7px}
+#prefs #quality,#prefs #lighting{font:600 12px Arial;width:128px;padding:4px 7px}
 .guide{font:13px/1.65 Arial,sans-serif;color:var(--pale);margin-top:16px}.guide b{font-size:11px;color:var(--pop);margin-right:4px}.guide b:last-child{color:#ffbc65}
 #invitebox{display:flex;gap:6px;margin:16px 0}#invitebox input{font-size:12px;min-width:0;padding:9px}
 #share{font:700 12px Arial;white-space:nowrap;margin:0;padding:10px}#resume{font-size:17px;padding:10px 25px}#playing{margin-left:18px;letter-spacing:1px}

@@ -45,7 +45,7 @@ export function orb(painted){
   if(!paint.map)paint.map=painted(enamel,1024,256);
   const obj=new T.Group();
   const add=(g,m)=>{const part=new T.Mesh(g,m);obj.add(part);return part};
-  add(shell,paint);
+  add(shell,paint).name='Port Sol enamel';
   for(const sign of [-1,1]){
     for(const [g,m] of [[cap,graphite],[rim,light],[crest,graphite],[trim,bright]]){
       add(g,m).scale.y=sign
@@ -120,7 +120,17 @@ export function worldOrbs(scene,painted){
   const tailMat=new T.LineBasicMaterial({transparent:true,opacity:.64,vertexColors:true,depthWrite:false,
     blending:T.AdditiveBlending,toneMapped:false});
   const colors=new T.Float32BufferAttribute([1,.73,.32,.6,.35,.1,.28,.12,.04,.09,.04,.01,0,0,0],3);
-  return (frags=[],dt)=>{
+  const sparkMaterial=new T.SpriteMaterial({map:sprites,depthWrite:false,toneMapped:false,blending:T.AdditiveBlending});
+  // The first-person pass clones the material and changes its depth shader.
+  // Reflections and distant players need the unmodified world program too.
+  function preview(){
+    const group=orb(painted);
+    const geometry=new T.BufferGeometry().setAttribute('color',colors);
+    geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(15),3));
+    group.add(new T.Sprite(sparkMaterial),new T.Line(geometry,tailMat));
+    return group
+  }
+  function update(frags=[],dt){
     for(const [id,item] of live)if(!frags.some(f=>f.id===id)){
       scene.remove(item.root,item.tail);item.spark.material.dispose();item.tail.geometry.dispose();live.delete(id)
     }
@@ -129,7 +139,7 @@ export function worldOrbs(scene,painted){
       if(!entry){
         const root=new T.Group(),body=orb(painted);
         body.scale.setScalar(frag.radius/.069);
-        const spark=new T.Sprite(new T.SpriteMaterial({map:sprites,depthWrite:false,toneMapped:false,blending:T.AdditiveBlending}));
+        const spark=new T.Sprite(sparkMaterial.clone());
         root.add(body,spark);root.position.fromArray(f.o);scene.add(root);
         const points=new T.BufferAttribute(new Float32Array(15),3);
         for(let i=0;i<5;i++)points.setXYZ(i,...f.o);
@@ -152,5 +162,7 @@ export function worldOrbs(scene,painted){
       spark.scale.setScalar((imminent?.78:.49)*(.87+.13*Math.sin(f.life*.42)))
     }
   }
+  update.preview=preview;
+  return update
 }
 

@@ -265,6 +265,7 @@ export function motorEffects(o,t,index){
   };
   const centre=attribute('centre'),style=attribute('style');
   const draw=new T.Mesh(geo,particleMaterial);
+  draw.name='Vehicle smoke and sparks';
   draw.frustumCulled=false;draw.renderOrder=2;geo.instanceCount=0;o.add(draw);
   const random=rng(index+599),jitter=()=>random()-.5,f=fleet[t],scale=isBike(t)?.61:1;
   const source=new T.Vector3(),secondary=new T.Vector3();

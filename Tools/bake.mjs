@@ -3,10 +3,17 @@ import fs from 'node:fs';
 import * as T from '../Match/public/lib/three.js';
 import {GLTFLoader} from '../Match/public/lib/GLTFLoader.js';
 import {city,fleet} from '../Match/public/city.mjs';
+import {rooftopTrees} from '../Match/public/roof-club.mjs';
+import {deckTrees} from '../Match/public/pool-terrace.mjs';
+import {watersideTrees} from '../Match/public/keys.mjs';
+import {gardenTrees} from '../Match/public/square.mjs';
+import {plantingPlan} from '../Match/public/border.mjs';
+import {strandTrees} from '../Match/public/headland.mjs';
 import {gear,handling,COMET_SPEED,COMET_GRAVITY} from '../Match/public/sim.mjs';
 import {frag} from '../Match/public/frags.mjs';
 import {refillPair} from '../Match/public/orbs.mjs';
-import {fittedMotor} from '../Match/public/motors.mjs';
+import {fittedMotor,plate} from '../Match/public/motors.mjs';
+import {finishStrada} from '../Match/public/strada.mjs';
 import {piece,blaster,propSizes,fit} from '../Match/public/objects.mjs';
 import {prepareBody,newBody,pose,poseHands} from '../Match/public/actors.mjs';
 globalThis.self=globalThis;
@@ -17,7 +24,7 @@ const load=async(n,output=n)=>{
   const b=fs.readFileSync('Match/public/art/'+n+'.glb');
   const o=20+b.readUInt32LE(12),doc=JSON.parse(b.subarray(20,o));
   const mat=doc.materials?.find(m=>m.pbrMetallicRoughness?.baseColorTexture);
-  if(mat){
+  if(mat&&!process.argv.includes('--plates')&&!process.argv.includes('--strada')){
     for(const [suffix,tex] of [['',mat.pbrMetallicRoughness.baseColorTexture],['_n',mat.normalTexture],['_orm',mat.pbrMetallicRoughness.metallicRoughnessTexture]]){
       if(!tex)continue;
       const image=doc.images[doc.textures[tex.index].source];
@@ -66,7 +73,42 @@ function bake(name,root,texture='',flip=true){
     }
     for(let i=0;i<(g.index?.count||g.attributes.position.count);i++)indices.push(start+(g.index?g.index.getX(i):i))
   });
+  const t=name==='vector'?3:/^motor[0-6]$/.test(name)?Number(name.slice(5)):-1;
+  if(t>=0){
+    // Use the same fitted tailgate as WebGL. UE derives UVs and serials
+    // from the registration section and the live vehicle ID.
+    const panel=plate(root,t);
+    if(!panel)throw Error('Missing rear panel on '+name);
+    const xyz=panel.attributes.position,verts=[];
+    for(let j=0;j<xyz.count;j++)
+      verts.push(round(100*xyz.getZ(j)),round(-100*xyz.getX(j)),round(100*xyz.getY(j)));
+    groups.set('serial',['ffffff',verts,[...panel.index.array],[],'','registration']);
+  }
+  if(process.argv.includes('--plates')||process.argv.includes('--strada')){
+    const old=JSON.parse(fs.readFileSync(folder+name+'.json'));
+    const original=old.filter(s=>s[5]!=='registration').map(s=>name==='motor0'?s.slice(0,6):s);
+    if(JSON.stringify(original)!==JSON.stringify([...groups.values()].slice(0,-1)))
+      throw Error('Vehicle has changed outside the registration plate: '+name);
+  }
+  if(name==='motor0'){
+    const body=root.children[0],patch=[];
+    if(body.userData.axle||body.material.name!=='MAT_Motor')throw Error('Unexpected Strada body order');
+    finishStrada(body.geometry,patch);
+    if(!patch.length)throw Error('Missing shoulder normals');
+    groups.values().next().value.push(patch);
+  }
   fs.writeFileSync(folder+name+'.json',JSON.stringify([...groups.values()]));meshKeys.push(name)
+}
+if(process.argv.includes('--strada')){
+  bake('motor0',fittedMotor(await load('motor0'),0));
+  process.exit(0)
+}
+if(process.argv.includes('--plates')){
+  for(let t=0;t<7;t++){
+    const key=t===3?'vector':'motor'+t;
+    bake(key,fittedMotor(await load(key),t),t===3?key:'');
+  }
+  process.exit(0)
 }
 const trafficOnly=process.argv.includes('--traffic');
 for(let t=0;t<(trafficOnly?9:fleet.length);t++){
@@ -103,5 +145,5 @@ bake('flinch',pose(avatar,{hurt:1}),'runner');
 bake('sprinting',pose(avatar,{speed:6.6,phase:2.2}),'runner');
 for(let i=0;i<9;i++)bake('runner'+i,pose(avatar,{speed:i?6:0,phase:(i-1)*Math.PI/4}),'runner');
 const {solids,boxes,palms,props,signs,items,refills,pads}=city(true);
-fs.writeFileSync(folder+'PortSol.json',JSON.stringify({solids,boxes,palms,props,signs,items,refills,pads,gear,handling,fleet,meshKeys,frag,comet:{speed:COMET_SPEED,gravity:COMET_GRAVITY}},(k,v)=>typeof v==='number'?round(v):v));
+fs.writeFileSync(folder+'PortSol.json',JSON.stringify({solids,boxes,palms,props,signs,items,refills,pads,gear,handling,fleet,meshKeys,frag,comet:{speed:COMET_SPEED,gravity:COMET_GRAVITY},coast:[...strandTrees(),...rooftopTrees(),...gardenTrees(),...deckTrees(),...watersideTrees()],planting:plantingPlan({boxes})},(k,v)=>typeof v==='number'?round(v):v));
 console.log(meshKeys.length,'meshes,',props.length,'props,',boxes.length,'instances')

@@ -13,7 +13,7 @@ test('only the three central tower bases open, with identical client, server and
   assert.deepEqual(baked.solids,JSON.parse(JSON.stringify(w.solids,(k,v)=>typeof v==='number'?Math.round(v*1e4)/1e4:v)));
   assert.deepEqual(w.venues.map(v=>v.id),['hotel','rio','gallery']);
   for(const v of w.venues){
-    assert.equal(v.doors.length,4);assert.equal(v.bays.length,8);
+    assert.equal(v.doors.length,v.id==='rio'?5:4);assert.equal(v.bays.length,8);
     assert.equal(venueAt(w.venues,v.x,v.z),v);
     assert(v.parts.every(o=>o.h>o.b&&o.w>0&&o.d>0));
     assert(w.items.some(([x,z,,id])=>x===v.x&&z===v.z&&id===v.loot));
@@ -62,5 +62,19 @@ test('cover, open sightlines, solid headers and a low ceiling agree with the pla
       assert(p.y+height(p)<=4.401)
     }
     assert(peak>4.39);assert(p.floor&&p.y===0)
+  }
+});
+
+test('window seats and dispenser have matching cover and leave the full diner approach open',()=>{
+  const v=w.venues.find(q=>q.id==='rio'),door=v.doors.find(q=>q.diner);
+  const props=v.parts.filter(q=>['windowRail','beverage','urn'].includes(q.type));
+  assert.equal(props.length,4);
+  for(const q of props){
+    const centre=(q.h+q.b)*.5;
+    const from=[q.x+q.w*.5+.12,centre,q.z];
+    assert(Math.abs(sceneRay(w,from,[-1,0,0],.15)-.12)<1e-5,q.type);
+  }
+  for(let x=door.x-1.8;x< -45.75;x+=.05)for(const z of [-.46,0,.46]){
+    assert(clear(w,x,door.z+z,R),'Blocked aisle '+x+','+z);
   }
 });

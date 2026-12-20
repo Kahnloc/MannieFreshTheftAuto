@@ -62,6 +62,15 @@ const wait=async (page,test,msg)=>{
       await page.locator('#hud').waitFor({state:'visible',timeout:18000});
       if(name==='Fold')assert.equal([...s.game.people.values()].find(q=>q.name===name).lookId,5);
       if(mobile)await page.locator('#touchPad').waitFor({state:'visible',timeout:5000});
+      if(mobile){
+        await page.locator('[data-key=pause]').tap();
+        await page.locator('#pause').waitFor({state:'visible'});
+        await pin(page,'#lighting');
+        assert.equal(await page.locator('#lighting').inputValue(),'day');
+        await page.selectOption('#lighting',name==='Fold'?'night':'dusk');
+        await page.locator('#resume').tap();
+        await page.locator('#touchPad').waitFor({state:'visible',timeout:5000});
+      }
       console.log('Entered',name);
       return page;
     }
@@ -147,12 +156,16 @@ const wait=async (page,test,msg)=>{
     const gas=await pin(fold,'[data-key=gas]');
     await touch(6,gas.x,gas.y);
     await wait(fold,()=>car.s>4,'gas');
+    const held=await fold.locator('[data-key=gas]').evaluate(b=>getComputedStyle(b).backgroundColor);
+    const brake=await fold.locator('[data-key=brake]').evaluate(b=>getComputedStyle(b).backgroundColor);
+    assert.notEqual(held,brake,'Gas has to show its pressed state');
+    assert.match(held,/^rgba?\(212, 255, 68[),]/);
     await touch(6,null);
     await fold.screenshot({path:'.work/Fold-drive.jpg',quality:88});
     await fold.locator('[data-key=use]').tap();
     await wait(fold,()=>me.car===-1,'exit');
     await fold.locator('[data-key=fire]').waitFor({state:'visible'});
-    console.log('WebKit jump, throw, ability, vehicle entry, throttle and exit passed.');
+    console.log('WebKit jump passed. Chrome Fold throw, ability, vehicle entry, throttle and exit passed.');
     for(const [width,height] of [[729,796],[390,738],[720,316]]){
       await fold.setViewportSize({width,height});await fold.waitForTimeout(450);
       for(const role of ['fire','frag','special','jump','pause'])await pin(fold,'[data-key='+role+']');

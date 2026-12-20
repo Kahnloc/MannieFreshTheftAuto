@@ -96,7 +96,7 @@ export function optics(renderer){
   }));
   quad.frustumCulled=false;
   const eye=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  return (scene,camera,profile,showroom=0)=>{
+  const present=(scene,camera,profile,showroom=0)=>{
     values.showroom.value=showroom;
     if(!supported||profile==='fast'){
       if(buffer){buffer.dispose();buffer=null;values.eyeDepth.value=values.imageHDR.value=null}
@@ -117,5 +117,19 @@ export function optics(renderer){
     renderer.setRenderTarget(null);
     renderer.render(quad,eye);
   }
+  // Match the render pass during compilation. Output colour space and tone
+  // mapping change the shader cache key, even on otherwise identical meshes.
+  present.prepare=async(group,camera,scene,profile)=>{
+    if(!supported||profile==='fast')return renderer.compileAsync(group,camera,scene);
+    const previous=renderer.getRenderTarget();
+    const linear=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType});
+    try{
+      renderer.setRenderTarget(linear);
+      await renderer.compileAsync(group,camera,scene)
+    }finally{
+      renderer.setRenderTarget(previous);linear.dispose()
+    }
+  };
+  return present
 }
 

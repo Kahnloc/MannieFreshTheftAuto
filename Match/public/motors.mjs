@@ -3,7 +3,9 @@ import {mergeGeometries} from './lib/BufferGeometryUtils.js';
 import {fleet,isBike} from './city.mjs';
 import {bikePose,chassis,road} from './vehicle-dynamics.mjs';
 import {createWear,motorEffects} from './damage.mjs';
-import {cityTrim,trafficShader} from './coachwork.mjs';
+import {cityTrim,trafficShader,panelCurve,reflectedRooms} from './coachwork.mjs';
+import {rearOptics} from './rear-lens.mjs';
+import {finishStrada} from './strada.mjs';
 import {damageStage} from './sim.mjs';
 
 // Bake the scene hierarchy into vehicle space once, for both the Unreal
@@ -78,7 +80,7 @@ function releaseDetail(o){
 // keeping each complete model to one draw per axle plus 2–3 for the body.
 const prototypes=new WeakMap();
 const paintColors=[
-  [0xa21429,0x1e3b68,0xcac9bf,0x282e3b,0x12464c],
+  [0x74102a,0x1e3b68,0xcac9bf,0x282e3b,0x12464c],
   [0x234956,0x6d1621,0xe8e3d9,0x184352,0x373b34],
   [0xffb607],
   [0x18bdea,0xe83919,0xffac14,0x242b31,0xeeeae2,0x86c335],
@@ -88,7 +90,7 @@ const paintColors=[
   [0x29323f],[0xe51a0d]
 ];
 let registration;
-function tags(){
+export function tags(){
   if(registration)return registration;
   const c=document.createElement('canvas');c.width=512;c.height=128*16;
   const a=c.getContext('2d');
@@ -108,7 +110,7 @@ function tags(){
   registration.anisotropy=4;return registration;
 }
 
-function plate(fitted,t){
+export function plate(fitted,t){
   // Trace the actual tailgate, keeping the plate snug to the panel.
   const y=[.624,.999,.757,.494,1.021,.828,.592][t];
   const ray=new T.Raycaster(new T.Vector3(0,y,-4),new T.Vector3(0,0,1),0,3);
@@ -126,6 +128,7 @@ function plate(fitted,t){
   plate.translate(0,y,edge-.009);
   const m=new T.MeshStandardMaterial();m.name='registration';
   fitted.add(new T.Mesh(plate,m));
+  return plate;
 }
 
 function prepareGeometry(mesh){
@@ -138,7 +141,7 @@ function prepareGeometry(mesh){
   if(/^(lamp_amber|amber$|signal$)/.test(name)){mode=4;color.set(0xfc7403)}
   if(name==='registration'||name==='plate')mode=5;
   if(name==='sign_glow')mode=6;
-  if(/^lamp_red/.test(name))mode=7;
+  if(/^(lamp_red|red_lens)/.test(name))mode=7;
   if(name==='MAT_Motor'){
     mode=mesh.userData.axle?11:10;metal=.23;rough=.41;
     if(m.map)m.map.anisotropy=4;
@@ -173,6 +176,9 @@ function prepareGeometry(mesh){
 function prepareModel(source,t){
   if(prototypes.has(source))return prototypes.get(source);
   const fitted=fittedMotor(source,t);
+  if(t===0)for(const mesh of fitted.children){
+    if(!mesh.userData.axle&&mesh.material.name==='MAT_Motor')finishStrada(mesh.geometry);
+  }
   if(t<7)plate(fitted,t);
   const sections=new Map();
   for(const mesh of fitted.children){
@@ -222,7 +228,7 @@ function finish(section,control,coated){
   if(coated){m.clearcoat=.84;m.clearcoatRoughness=.134}
   const city=control.fleetSlot!==undefined&&texture?.name==='MAT_Motor';
   if(city)m.side=T.DoubleSide;
-  const reflectCity=!!control.portSol.value&&(coated||glass);
+  const reflectCity=!!control.portSol.value&&(coated||glass||city);
   m.customProgramCacheKey=()=> (city?'traffic-':'')+(reflectCity?'probe-':'')+(glass?'city-window':coated?'city-lacquer':'city-shell');
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,control);
@@ -230,7 +236,10 @@ function finish(section,control,coated){
       shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsurface=finish;serialUV=uv;pointOnCar=position;');
     shader.fragmentShader=`
       uniform vec3 paint;
+      uniform float portSky;
       uniform float brakeGlow;
+      uniform float lampKind;
+      uniform float brake;
       uniform float tag;
       uniform sampler2D tagMap;
       uniform bool cab;
@@ -250,15 +259,36 @@ function finish(section,control,coated){
           diffuseColor.rgb*=.034+.94*mod(squares.x+squares.y,2.);
         }
       }
-      if(surface.z==2.)totalEmissiveRadiance=vec3(1.39,1.73,2.2);
+      if(surface.z==2.)totalEmissiveRadiance=vec3(1.39,1.73,2.2)*(1.+2.*step(.5,portSky));
       if(surface.z==3.)totalEmissiveRadiance=vec3(1.,.012,.004)*brakeGlow;
-      if(surface.z==4.)totalEmissiveRadiance=vec3(.55,.106,.007);
+      if(surface.z==4.){
+        // Unpowered indicators catch light from the street. They do not
+        // illuminate when the red brake circuit closes.
+        totalEmissiveRadiance=vec3(0.);
+        roughnessFactor=.22;
+        metalnessFactor=.16;
+        diffuseColor.rgb*=vec3(.73,.61,.48);
+      }
       if(surface.z==5.)diffuseColor.rgb=texture2D(tagMap,vec2(serialUV.x,(tag+clamp(serialUV.y,.003,.997))*.0625)).rgb;
       if(surface.z==6.){
         diffuseColor.rgb=texture2D(tagMap,vec2(serialUV.x,clamp(serialUV.y,.003,.997)*.0625)).rgb;
         totalEmissiveRadiance=diffuseColor.rgb*.36;
       }
-      if(surface.z==7.)totalEmissiveRadiance=vec3(.19,.001,.0001)*brakeGlow;
+      if(surface.z==7.){
+        float rib=.56+.44*pow(abs(cos(pointOnCar.y*173.)),3.);
+        totalEmissiveRadiance=vec3(.181,.0008,.0001)*brakeGlow*rib;
+      }
+      if(lampKind>8.5&&(surface.z==3.||surface.z==7.)){
+        vec2 faceM=pointOnCar.xy;
+        float rangeM=length(vViewPosition);
+        float cosView=abs(dot(normalize(vNormal),normalize(vViewPosition)));
+        float power=brakeGlow;
+        ${rearOptics}
+        totalEmissiveRadiance=tailLight;
+        roughnessFactor=.155;
+        metalnessFactor=.14;
+        diffuseColor.rgb=vec3(.145,.003,.006);
+      }
       if(scorched){
         diffuseColor.rgb*=.14;metalnessFactor*=.36;roughnessFactor=.94;
       }
@@ -275,25 +305,35 @@ function finish(section,control,coated){
           roughnessFactor=mix(mix(.45,.216,layer.x),.19,chrome);
           metalnessFactor=mix(metalnessFactor,.32,glazing);
           roughnessFactor=mix(roughnessFactor,.124,glazing);
-          totalEmissiveRadiance+=vec3(.65,.002,.001)*brakeGlow*layer.z+vec3(.91,1.09,1.33)*layer.w;
+          totalEmissiveRadiance+=vec3(.65,.002,.001)*brakeGlow*layer.z+vec3(.91,1.09,1.33)*layer.w*(1.+2.*step(.5,portSky));
+          if(fleetSlot==0)totalEmissiveRadiance+=vec3(.56,.064,.019)*brakeGlow*layer.z*smoothstep(.24,1.73,layer.z);
         }
         if(surface.z==11.){
           float rim=smoothstep(.013,.107,max(diffuseColor.r,diffuseColor.g));
           diffuseColor.rgb+=vec3(.025,.027,.031)*rim;
           metalnessFactor=mix(.04,.74,rim);
           roughnessFactor=mix(.74,.245,rim);
+          // Broad reflected street light on the outer machined faces.
+          // Tyres stay matte and spokes retain the scanned recesses.
+          float relief=smoothstep(.04,.44,max(diffuseColor.r,diffuseColor.g));
+          float nightRim=step(1.5,portSky)*rim*(.16+.84*relief);
+          vec3 cut=inverseTransformDirection(vNormal,viewMatrix);
+          float glint=pow(max(0.,dot(cut,vec3(.51,.76,-.40))),6.);
+          totalEmissiveRadiance+=(vec3(.015,.011,.012)+vec3(.126,.069,.047)*glint)*nightRim;
         }
         if(scorched){`);
+    shader.fragmentShader=shader.fragmentShader.replace('if(scorched){','if(scorched){totalEmissiveRadiance=vec3(0.);');
     // The city panorama is captured once in the asset build. Shift the
     // reflected direction within a local street block as each car moves.
     // Use surface roughness to filter fine detail at the grazing angle.
     if(reflectCity)shader.fragmentShader='uniform sampler2D portSol;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
       float clearFilm=max(max(glazing,layer.x),float(surface.z==1.||surface.z==8.));
-      if(clearFilm>0.&&!scorched){
+        if(clearFilm>0.&&!scorched&&(${coated||glass?'true':'portSky>.5'})){
         vec3 incident=normalize(vViewPosition);
         vec3 reflected=inverseTransformDirection(reflect(-incident,normal),viewMatrix);
         float facing=clamp(dot(normal,incident),0.,1.);
-        float fresnel=.062+.72*pow(1.-facing,4.);
+        float wetCoat=step(1.5,portSky);
+        float fresnel=mix(.062+.72*pow(1.-facing,4.),.129+.76*pow(1.-facing,3.),wetCoat);
         vec3 eyeRay=inverseTransformDirection(incident,viewMatrix);
         vec3 pt=cameraPosition-eyeRay*length(vViewPosition);
         vec3 offset=vec3(sin(pt.x*.05026548)*.32,.003*pt.y,sin(pt.z*.05026548)*.32);
@@ -302,6 +342,42 @@ function finish(section,control,coated){
         float lod=clamp(roughnessFactor*6.+layer.y*.71+.045*length(vViewPosition)-.35,.45,4.8);
         vec3 probe=textureLod(portSol,uv,lod).rgb;
         probe=min(vec3(3.),.785*probe/max(vec3(.04),1.-probe));
+        if(portSky>.5){
+          // Project nearby ribbons into the existing roughness-filtered
+          // panorama. Their apparent position moves over curved panels.
+          vec3 panelM=pointOnCar,bounceRay=reflected;
+          ${panelCurve}
+          reflected=bounceRay;
+          vec2 block=mod(pt.xz+62.5,125.)-62.5;
+          vec2 reach=(18.-sign(reflected.xz)*block)/max(vec2(.001),abs(reflected.xz));
+          float across=max(0.,max(reach.x,reach.y));
+          // Account for a wall beside the car even when the reflection
+          // points back along this block toward the intersection.
+          vec2 crossAt=block.yx+reflected.zx*reach;
+          if(reach.x>0.&&abs(crossAt.x)>18.)across=min(across,reach.x);
+          if(reach.y>0.&&abs(crossAt.y)>18.)across=min(across,reach.y);
+          vec3 hit=pt+reflected*across;
+          float y=hit.y;
+          vec3 strip=mix(vec3(.009,.64,1.),vec3(1.,.01,.24),smoothstep(-.42,.23,sin(hit.x*.043+hit.z*.031)));
+          float edge=min(abs(y-4.36),abs(y-5.52));
+          float bay=(abs(across-reach.x)<.01?hit.z:hit.x)*.41;
+          float blur=min(.31,roughnessFactor*.37+fwidth(bay)*.24);
+          float pane=1.-smoothstep(.39-blur,.47+blur,abs(fract(bay)-.5));
+          float shop=smoothstep(-.55,.72,y)*(1.-smoothstep(2.6,4.5,y));
+          vec3 lobby=vec3(1.1,.5,.22)*pane*shop*wetCoat;
+          float elevation=y,polish=roughnessFactor,wetFilm=wetCoat;
+          vec3 bodyP=pt;
+          ${reflectedRooms}
+          float roomSheen=.62+.38*pow(1.-facing,2.);
+          probe=probe*vec3(.36,.33,.46)+(strip*ribbon*4.55+lobby*paneTint+rooms*roomSheen)*(1.-smoothstep(32.,84.,across));
+          probe+=wetRoad*1.26;
+          if(lampKind<.5){
+            float wing=wetFilm*smoothstep(.69,.85,abs(panelM.x))*
+              (1.-smoothstep(-1.35,-.81,panelM.z))*(1.-glazing);
+            probe*=mix(vec3(1.),vec3(.96,.48,.54),wing);
+          }
+          probe+=glazing*(rainGlass-.93*wetFilm*inLane*skyGlass);
+        }
         float amount=fresnel*mix(.94,mix(2.85,1.4,layer.y),glazing)*(1.-smoothstep(.21,.67,roughnessFactor));
         outgoingLight=mix(outgoingLight,probe*vec3(.86,.94,1.),min(.63,amount));
       }
@@ -328,11 +404,12 @@ function finish(section,control,coated){
   return m;
 }
 
-function buildGear(o,source,t,index,color,probe,mobile){
+function buildGear(o,source,t,index,color,probe,mobile,phase){
   const model=prepareModel(source,t),parts=new T.Group(),body=new T.Group();
   const wheels=[],panels=[],materials=new Map();
   const control={portSol:{value:probe},paint:{value:color},brakeGlow:{value:.31},tagMap:{value:tags()},tag:{value:1+index%15},
-    cab:{value:t===2},scorched:{value:false}};
+    lampKind:{value:t},brake:{value:0},
+    portSky:phase??{value:0},cab:{value:t===2},scorched:{value:false}};
   if(t<9)Object.assign(control,cityTrim(t));
   function add(group,section){
     const key=(group===body?'body':'hub')+(section.glass?'glass':section.texture?.uuid||'');
@@ -384,6 +461,46 @@ function lowFinish(original,color,t){
 }
 const colors=paintColors.map(list=>list?.map(hex=>new T.Color(hex)));
 const black=new T.Color(0x151515),zero=[0,0,0,0];
+// The first crash can otherwise block WebGL for hundreds of milliseconds.
+// Use the actual fleet finishes so changes to textures, clear coat and damage
+// also apply at load time. The separate vehicle textures, wheels and glass
+// can select different programs even on models with the same clear coat.
+export async function trafficPreview(models,templates,pause=()=>new Promise(requestAnimationFrame)){
+  const preview=new T.Group();
+  motorEffects(preview,0,0);
+  // A shared program does not prepare a different model's textures,
+  // merged panels or registration recess. Do this once per loaded asset
+  // before play, in small batches so the join screen can still repaint.
+  let batch=performance.now();
+  for(let t=0;t<fleet.length;t++){
+    if(t&&performance.now()-batch>10){
+      await pause();
+      batch=performance.now();
+    }
+    const source=t===3?models.vector:models['motor'+t];
+    const gear=buildGear(preview,source,t,0,black,models.probe,models.mobile,models.phase);
+    const wear=createWear(t,{marks:Array.from({length:6},()=>new T.Vector4(0,0,0,0))});
+    for(const panel of gear.panels){
+      const damaged=new T.Mesh(panel.geometry,panel.material);
+      wear.coat(damaged);
+      // Compile the deformed shadow caster too. Compiling the surface
+      // alone leaves the depth shader cold until the first collision.
+      preview.add(damaged);
+      if(panel.castShadow){
+        // Shadow rendering inherits the surface map and reverses the
+        // shadow side for single-sided panels. Keep the deformation hook.
+        const depth=damaged.customDepthMaterial.clone();
+        depth.onBeforeCompile=damaged.customDepthMaterial.onBeforeCompile;
+        depth.side=panel.material.side===T.DoubleSide?T.DoubleSide:T.BackSide;
+        depth.map=panel.material.map;
+        preview.add(new T.Mesh(panel.geometry,depth))
+      }
+    }
+    const low=templates[t].children[0];
+    preview.add(new T.Mesh(low.geometry,lowFinish(low.material,black,t)));
+  }
+  return preview
+}
 function rollWheels(gear,state,dt,bike){
   const damage=state.dmg||zero;
   for(const {hub,spin,centre,radius,ratio,axle} of gear.wheels){
@@ -434,7 +551,7 @@ export function rollVehicle(o,state,dt,distance,models,index){
   if(data.scars&&!stage&&state.hp===fleet[t][8])releaseVehicle(o);
   const hits=data.impacts;
   if(near){
-    const gear=data.gear??=buildGear(o,source,t,index,color,models.probe,models.mobile);
+    const gear=data.gear??=buildGear(o,source,t,index,color,models.probe,models.mobile,models.phase);
     const {body,panels,control}=gear;
     const rock=state.skid?Math.sin(state.skid*.24)*Math.min(1,state.skid/18):0;
     const bike=isBike(t),seat=bike?bikePose(state):null;
@@ -444,7 +561,8 @@ export function rollVehicle(o,state,dt,distance,models,index){
     const roll=bike?state.lean*.39:-state.lean*.043+(state.spin||0)*.024+rock*.013;
     body.rotation.set(pitch+(bike?0:.027*rock),0,roll,'YXZ');
     body.position.y=stage===3?-.077:0;
-    control.brakeGlow.value=state.braking>.08?2.3:.27;
+    control.brakeGlow.value=stage===3?0:control.portSky.value?(state.braking>.08?5.4:1.87):(state.braking>.08?2.3:.27);
+    control.brake.value=state.braking>.08?1:0;
     control.scorched.value=stage===3;
     rollWheels(gear,state,dt,isBike(t));
     if((state.hp<fleet[t][8]||stage)&&!gear.wear){

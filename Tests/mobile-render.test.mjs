@@ -1,6 +1,28 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mobileRatio,MobileResolution} from '../Match/public/mobile-render.mjs';
+import {mobileRatio,MobileResolution,webkitViewport} from '../Match/public/mobile-render.mjs';
+test('Apple touch keeps a single backing store while rotating and varying quality',()=>{
+  const canvas={style:{},dataset:{}},allocations=[];
+  let viewport,scissor;
+  const resize=webkitViewport({
+    getContext:()=>({MAX_RENDERBUFFER_SIZE:1,MAX_VIEWPORT_DIMS:2,getParameter:k=>k===1?4096:[4096,4096]}),
+    setDrawingBufferSize:(...args)=>allocations.push(args),
+    setViewport:(...args)=>viewport=args,setScissor:(...args)=>scissor=args,
+    setScissorTest:value=>assert.equal(value,true)
+  },canvas);
+  for(const [w,h] of [[844,390],[390,844],[844,390]])for(const mode of ['auto','fast','ultra','high']){
+    const ratio=mobileRatio(mode,w,h,2.5);
+    assert.equal(resize(w,h,ratio,2.5),h>w);
+    assert.deepEqual(allocations,[[2110,975,1]]);
+    assert.deepEqual(viewport,[0,0,Math.floor(844*ratio),Math.floor(390*ratio)]);
+    assert.deepEqual(scissor,viewport);
+    assert.equal(+canvas.dataset.renderWidth,Math.floor(w*ratio));
+    assert.equal(+canvas.dataset.renderHeight,Math.floor(h*ratio));
+    assert.equal(canvas.style.transform,h>w?'translateX(390px) rotate(-90deg)':'none');
+    assert(Math.abs(parseFloat(canvas.style.width)*viewport[2]/2110-844)<.001);
+    assert(Math.abs(parseFloat(canvas.style.height)*viewport[3]/975-390)<.001)
+  }
+});
 
 test('unfolded and cover displays have distinct render budgets and a sharp default',()=>{
   for(const [w,h] of [[796,729],[729,796],[842,367],[390,738],[915,412]]){

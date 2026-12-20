@@ -1,6 +1,7 @@
 import * as T from './lib/three.js';
 import {mergeGeometries} from './lib/BufferGeometryUtils.js';
 import {rng} from './city.mjs';
+import {headland} from './headland.mjs';
 
 // South Strand is scenery beyond the seawall. All measurements start on the
 // sand, with +Z facing the water. Nothing here enters the gameplay index.
@@ -221,12 +222,11 @@ function plates(){
   return map
 }
 
-function paint(maps){
+function paint(maps,enamel){
   const m=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.74});
-  const enamel=plates();
   m.onBeforeCompile=s=>{
     s.uniforms.breeze=maps.seconds;s.uniforms.canvasMap={value:maps.weave[0]};
-    s.uniforms.enamel={value:enamel};s.uniforms.salt={value:maps.cement};s.uniforms.seaSky={value:maps.env};
+    s.uniforms.enamel=enamel;s.uniforms.salt={value:maps.cement};s.uniforms.seaSky={value:maps.env};
     const vary='varying vec4 coating;varying vec3 accent;\n';
     s.vertexShader=vary+'uniform float breeze;attribute vec4 beachColor,pigment;\n'+s.vertexShader
       .replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -275,12 +275,74 @@ function contactShade(rows){
   return new T.InstancedMesh(new T.PlaneGeometry().rotateX(-PI*.5),mat,rows.length)
 }
 
+// The two rooftop lights sweep through the marine haze. Thin, transparent
+// conical surfaces use the eye angle to approximate the path through mist.
+// One unlit draw, depth tested against the harbor and skyline.
+function searchlights(maps){
+  const positions=[],uv=[],indices=[];
+  for(const side of [-1,1]){
+    const first=positions.length/3;
+    for(let i=0;i<=24;i++){
+      const a=i*PI/12;
+      for(let end=0;end<2;end++){
+        const r=.54+end*8.6;
+        positions.push(67+25*side+r*Math.cos(a),27+end*146,1156+r*Math.sin(a));
+        uv.push(i/24+(side>0?2:0),end);
+      }
+      const j=first+2*i;
+      if(i<24)indices.push(j,j+1,j+2,j+2,j+1,j+3);
+    }
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(indices);
+  const material=new T.ShaderMaterial({
+    uniforms:{clock:maps.seconds},transparent:true,blending:T.AdditiveBlending,
+    depthWrite:false,side:T.DoubleSide,
+    vertexShader:`
+      uniform float clock;
+      varying vec3 radial,eye;
+      varying vec2 coord;
+      void main(){
+        float side=uv.x>1.5?1.:-1.;
+        vec2 slope=vec2(-side*(.39+.14*sin(clock*.52+side*.56)),.08*cos(clock*.42+side));
+        vec3 p=position;
+        p.xz+=slope*uv.y*146.;
+        vec2 axis=vec2(cos(uv.x*6.2831853),sin(uv.x*6.2831853));
+        radial=vec3(axis.x,-dot(axis,slope)-8.6/146.,axis.y);
+        eye=cameraPosition-p;coord=uv;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      varying vec3 radial,eye;
+      varying vec2 coord;
+      void main(){
+        float path=abs(dot(normalize(radial),normalize(eye)));
+        float fog=pow(path,3.)*pow(1.-coord.y,1.54);
+        vec3 tint=coord.x>1.5?vec3(.14,.055,1.):vec3(.046,.68,1.);
+        gl_FragColor=vec4(tint,.38*fog);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  material.forceSinglePass=true;
+  const mesh=new T.Mesh(g,material);
+  mesh.name='Concert hall light shafts';
+  mesh.frustumCulled=false;mesh.visible=false;
+  return mesh;
+}
+
 export function strand(scene,w,maps){
+  let lights;
+  const enamel={value:null},material=paint(maps,enamel);
   const base=w.boxes.find(b=>b[2]===1030&&b[5]===60);
   const ground=base?base[1]+base[4]*.5:-.29;
   const batches=[];
+  let sail;
   function furnish(){
-    const material=paint(maps),rand=rng(1086),temp=new T.Object3D();
+    sail=headland(scene,maps);
+    enamel.value=plates();
+    const rand=rng(1086),temp=new T.Object3D();
     const colors=[0x138684,0xe45839,0x1f547e,0xf3ad29,0x69b6ae,0xaf4235];
     const pick=()=>colors[Math.floor(rand()*colors.length)];
     const towers=[],shades=[],seats=[],towels=[],shadows=[];
@@ -330,7 +392,10 @@ export function strand(scene,w,maps){
     batches.push({rows:shadows,mesh:shade,range:123})
   }
   let lastX=Infinity,lastZ=Infinity,quality;
-  return (position,profile)=>{
+  function update(position,profile){
+    const lit=maps.air.phase.value>.5&&(position.z-1156)**2+(position.x-67)**2<580**2;
+    if(lit&&!lights){lights=searchlights(maps);scene.add(lights)}
+    if(lights)lights.visible=lit;
     if(position.z<553){
       if(lastZ!==Infinity){
         for(const {mesh} of batches){mesh.visible=false;mesh.count=0}
@@ -339,6 +404,7 @@ export function strand(scene,w,maps){
       return
     }
     if(!batches.length)furnish();
+    sail();
     if(quality===profile&&Math.hypot(lastX-position.x,lastZ-position.z)<6)return;
     quality=profile;lastX=position.x;lastZ=position.z;
     const factor=profile==='ultra'?1.33:profile==='fast'?.72:1;
@@ -358,4 +424,13 @@ export function strand(scene,w,maps){
       }
     }
   }
+  // Compile the instanced paint shader in the loading preview using one
+  // patch. Keep the sign atlas and the actual shore geometry lazy.
+  update.preview=()=>{
+    const patch=new T.PlaneGeometry();
+    patch.setAttribute('pigment',new T.Float32BufferAttribute(new Float32Array(16),4));
+    patch.setAttribute('beachColor',new T.InstancedBufferAttribute(new Float32Array(4),4));
+    return new T.InstancedMesh(patch,material,1)
+  };
+  return update
 }

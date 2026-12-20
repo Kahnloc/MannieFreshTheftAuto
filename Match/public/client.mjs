@@ -3,7 +3,8 @@ import {motorSound} from './drive-feedback.mjs';
 import {venueAt} from './venues.mjs';
 import {DT,K,HP,SPRING_COOLDOWN,TERSLA_ACTIVE,TERSLA_COOLDOWN,abilities,gear,makeCar,interactable,motion,wrap,cone,aimStep,combatStep,delivery,fireMode,eye} from './sim.mjs';
 import {renderCity} from './scene.mjs';
-import {MotionBuffer,pendingInput} from './net-motion.mjs';
+import {prepareFeedback} from './surface-loading.mjs';
+import {MotionBuffer,pendingInput,receiveTraffic} from './net-motion.mjs';
 import {touchFriction,touchPad} from './touch.mjs';
 import {matchKeys} from './match-keys.mjs';
 import {castNames} from './sim.mjs';
@@ -37,7 +38,7 @@ function renderInfo(){
   info.hidden=false;
   const rate=frameRate?' · '+frameRate+' FPS':'';
   const ack=running&&replyMs?' · Reply '+Math.round(replyMs)+' ms':'';
-  info.textContent=canvas.width+' × '+canvas.height+rate+ack
+  info.textContent=(canvas.dataset.renderWidth||canvas.width)+' × '+(canvas.dataset.renderHeight||canvas.height)+rate+ack
 }
 const predicted=new Map();
 let springSeq=-1,refill=0,electricSeq=-1,tagged=0,renewed=0;
@@ -89,6 +90,8 @@ try{
   for(let id of ['handle','tool','sens','swipe','volume'])if(localStorage.getItem(id))$(id).value=localStorage.getItem(id);
   const preset=localStorage.getItem(qualityKey);
   if([...$('quality').options].some(o=>o.value===preset))$('quality').value=preset;
+  const sky=localStorage.getItem('lighting');
+  if(['day','dusk','night'].includes(sky))$('lighting').value=sky;
   $('assist').checked=localStorage.getItem('assist')!=='off';
   $('protectKeys').checked=desktop.supported&&localStorage.getItem('protectKeys')!=='off';
   if(localStorage.getItem('controls'))touch=localStorage.getItem('controls')==='touch';
@@ -114,11 +117,13 @@ const save=()=>{try{
   localStorage.setItem('lookId',String(lookId));
   for(let id of ['handle','tool','sens','swipe','volume'])localStorage.setItem(id,$(id).value);
   localStorage.setItem(qualityKey,$('quality').value);
+  localStorage.setItem('lighting',$('lighting').value);
   localStorage.setItem('assist',$('assist').checked?'on':'off');
   if(desktop.supported)localStorage.setItem('protectKeys',$('protectKeys').checked?'on':'off');
   localStorage.setItem('controls',touch?'touch':'mouse')
 }catch{}};
 $('quality').onchange=()=>{engine?.quality($('quality').value);renderInfo();save()};
+$('lighting').onchange=()=>{engine?.lighting?.($('lighting').value);save()};
 $('protectKeys').onchange=()=>{
   if(!$('protectKeys').checked)desktop.exit();
   showLaunchMode();save()
@@ -354,7 +359,7 @@ function state(s){
   if(game.me&&s.tick<game.tick)return;
   w.covers=s.covers;
   if(s.knocked)w.knocked=new Map(s.knocked);
-  for(const c of s.cars)game.vehicles[c.id]=c;
+  receiveTraffic(game.vehicles,s);
   game.people=s.people;game.missing=s.missing;game.shots=s.shots;game.frags=s.frags||[];
   let p=s.people.find(o=>o.id===self);
   if(!p)return;
@@ -438,7 +443,7 @@ $('entry').onsubmit=e=>{
   audio();save();springSeq=electricSeq=-1;refill=renewed=0;$('go').disabled=true;$('status').textContent='Connecting…';
   if(!touch)mousePlay();
   socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play');
-  socket.onopen=()=>socket.send(JSON.stringify({type:'join',version:1,sync:2,room:$('room').value.trim(),name:$('handle').value,tool:Number($('tool').value),lookId}));
+  socket.onopen=()=>socket.send(JSON.stringify({type:'join',version:1,sync:2,flow:1,room:$('room').value.trim(),name:$('handle').value,tool:Number($('tool').value),lookId}));
   socket.onmessage=e=>{
     const v=JSON.parse(e.data);
     if(v.type==='hello'){self=v.id;analog=!!v.steering;invite=v.invite||(location.hostname!=='127.0.0.1'?location.href:'')}
@@ -743,7 +748,11 @@ function frame(now){
   requestAnimationFrame(frame)
 }
 try{
-  engine=await renderCity(canvas,w,mobile);engine.quality($('quality').value);ready=true;$('showcase').hidden=false;$('go').innerHTML='ENTER MATCH <span>→</span>';$('go').disabled=false;
+  const feedback=prepareFeedback($('vignette'),$('bearing'));
+  engine=await renderCity(canvas,w,mobile);
+  await feedback;
+  engine.quality($('quality').value);ready=true;$('showcase').hidden=false;$('go').innerHTML='ENTER MATCH <span>→</span>';$('go').disabled=false;
+  engine.lighting?.($('lighting').value);
   requestAnimationFrame(frame)
 }catch(e){console.error(e);$('status').textContent='City failed to load. Check the link and connection, then retry in a browser with WebGL 2.'}
 

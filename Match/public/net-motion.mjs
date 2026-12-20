@@ -6,6 +6,19 @@ const mix=(a,b,f)=>a+(b-a)*f;
 const angle=(a,b,f)=>a+wrap(b-a)*f;
 const sameLife=(a,b)=>a&&b&&a.car===b.car&&a.deaths===b.deaths&&!!a.down===!!b.down&&!!a.tumble===!!b.tumble;
 export const PENDING_LIMIT=36;
+// Each sample owns its position. Mutating a previous car in place also
+// changes the interpolation history, making distant cars move at 20 Hz.
+export function receiveTraffic(vehicles,state){
+  for(const c of state.cars)vehicles[c.id]=c;
+  const u=state.flow;
+  if(!u)return;
+  for(let i=0;i+6<u.length;i+=7){
+    const id=u[i],car=vehicles[id];
+    if(!car)continue;
+    vehicles[id]={...car,x:u[i+1]/100,z:u[i+2]/100,a:u[i+3]/10000,
+      s:u[i+4]/100,braking:u[i+5]/1000,lean:u[i+6]/1000}
+  }
+}
 export function pendingInput(queue,cmd){
   if(queue.length===PENDING_LIMIT)queue.shift();
   queue.push(cmd)
@@ -97,7 +110,7 @@ export class MotionBuffer{
         continue
       }
       if(!l||!r||l===r||c.down||r.down||l.down||c.driver!==r.driver||l.driver!==r.driver||
-         Math.abs(c.x-me.x)>205||Math.abs(c.z-me.z)>205||
+         Math.abs(c.x-me.x)>555||Math.abs(c.z-me.z)>555||
          (l.x-r.x)**2+(l.z-r.z)**2>25)continue;
       const view=vehicles[id]={...c,x:mix(l.x,r.x,f),z:mix(l.z,r.z,f),a:angle(l.a,r.a,f),lean:mix(l.lean,r.lean,f)};
       if(c.tip)view.tip=mix(l.tip||0,r.tip||0,f);

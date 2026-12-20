@@ -5,7 +5,8 @@ public class Breakline : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] {
-            "Core", "CoreUObject", "Engine", "InputCore", "WebSockets", "Json", "ProceduralMeshComponent"
+            "Core", "CoreUObject", "Engine", "InputCore", "WebSockets", "Json", "ProceduralMeshComponent",
+            "MeshDescription", "StaticMeshDescription"
         });
     }
 }

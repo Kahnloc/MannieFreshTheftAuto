@@ -21,7 +21,7 @@ namespace PortCharge
             const int32 Head=Closest(A),Tail=Closest(B);
             if(Head!=Tail)Pairs.Emplace(Head,Tail);
         };
-        if(Model==TEXT("hands")){
+        if(Model==TEXT("hands")||Model.StartsWith(TEXT("Sleeve"))){
             Link(FVector(-27,22,-22),FVector(-4,5,-9));
             Link(FVector(-5,-27,-18),FVector(21,-6,-7));
         }else{
@@ -50,6 +50,12 @@ void APortPawn::ChargeSkin(const FString& Slot,int32 PlayerId,double Time)
         // stays unchanged for all other players using this same skin.
         for(int32 I=0;I<Base->Num();I++){
             const FPortSection& Sec=(*Base)[I];
+            if(Sleeves.Contains(Model)){
+                auto* Material=Tint(Sec.Color,Sec.Surface,Active?72:73,0);
+                Material->SetScalarParameterValue(TEXT("LiveCharge"),Active?1.f:0.f);
+                Body->SetMaterial(I,Material);
+                continue;
+            }
             const FString Surface=Active?FString(TEXT("Electrified")):Sec.Surface;
             Body->SetMaterial(I,Tint(Sec.Color,Surface,73,0));
         }
@@ -66,14 +72,14 @@ void APortPawn::ChargeSkin(const FString& Slot,int32 PlayerId,double Time)
 
     // The ribbons live in mesh-local space and follow the current blended pose,
     // including jumps, flinches and reloads. They have no particle lifetime.
-    const bool Hands=Model==TEXT("hands");
+    const bool Hands=Slot==TEXT("forearms");
     const FVector Eye=Body->GetComponentTransform().InverseTransformPosition(CameraPos);
     const int32 Frame=int32(Time*17.);
     FRandomStream Noise(int32(uint32(PlayerId)*2719u+uint32(Frame)*71u));
     constexpr int32 Steps=7;
-    TArray<FVector> Points,Normals;
+    TArray<FVector> RibbonVertices,Normals;
     TArray<int32> Indices;
-    Points.Reserve(Paths.Num()*Steps*4);
+    RibbonVertices.Reserve(Paths.Num()*Steps*4);
     Normals.Reserve(Paths.Num()*Steps*4);
     Indices.Reserve(Paths.Num()*Steps*6);
     for(const FIntPoint& Link:Paths){
@@ -95,8 +101,8 @@ void APortPawn::ChargeSkin(const FString& Slot,int32 PlayerId,double Time)
             }
             const FVector Face=(Eye-(P+Q)*.5).GetSafeNormal();
             const FVector Side=FVector::CrossProduct(Face,Q-P).GetSafeNormal()*HalfWidth;
-            const int32 K=Points.Num();
-            Points.Add(P-Side);Points.Add(P+Side);Points.Add(Q+Side);Points.Add(Q-Side);
+            const int32 K=RibbonVertices.Num();
+            RibbonVertices.Add(P-Side);RibbonVertices.Add(P+Side);RibbonVertices.Add(Q+Side);RibbonVertices.Add(Q-Side);
             for(int32 N=0;N<4;N++)Normals.Add(Face);
             Indices.Add(K);Indices.Add(K+1);Indices.Add(K+2);
             Indices.Add(K);Indices.Add(K+2);Indices.Add(K+3);
@@ -112,10 +118,10 @@ void APortPawn::ChargeSkin(const FString& Slot,int32 PlayerId,double Time)
         Ribbon->SetGenerateOverlapEvents(false);
         Ribbon->SetCastShadow(false);
         Ribbon->RegisterComponent();
-        Ribbon->CreateMeshSection(0,Points,Indices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
+        Ribbon->CreateMeshSection(0,RibbonVertices,Indices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>(),false);
         Ribbon->SetMaterial(0,Tint(TEXT("74ecff"),TEXT("Glow")));
     }else{
-        Ribbon->UpdateMeshSection(0,Points,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>());
+        Ribbon->UpdateMeshSection(0,RibbonVertices,Normals,TArray<FVector2D>(),TArray<FColor>(),TArray<FProcMeshTangent>());
     }
     VisibleRibbons.Add(Slot);
 }

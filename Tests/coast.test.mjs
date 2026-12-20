@@ -42,7 +42,8 @@ test('plaza signage fits the texture and landscape batches retain the cover layo
   };
   const update=plaza(scene,w,{cement:null},draw);
   assert.equal(letters,'PORT SOL');
-  assert.equal(scene.children.length,3);
+  // Perennials now share the street batches and their distance culling.
+  assert.deepEqual(scene.children.map(o=>o.geometry.type),['BoxGeometry','PlaneGeometry']);
   for(const profile of ['ultra','high','fast']){
     update({x:62,z:-62},profile);
     for(const o of scene.children){

@@ -2,6 +2,20 @@
 
 An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
 
+## Native Windows build 118
+
+[Download the Win64 playtest ZIP](https://github.com/Kahnloc/MannieFreshTheftAuto/releases/download/unreal-118-win64/Breakline-Unreal-118-Win64.zip). Extract the complete archive. Open **Windows → Play.cmd**, then press Enter for local practice with six bots. Keep the launcher window open while you play.
+
+This release contains the game source for build 118, including the Unreal Engine 5.6 C++ client, browser client, match server, content, packaging tools and standalone tests. The release ZIP includes the Windows runtime. The source tree requires a local Node.js installation for the tests and Unreal Engine 5.6 for native builds. Private review material is excluded.
+
+Run the public tests from the source root in PowerShell with Node.js 24.
+
+```powershell
+node --test (Get-ChildItem -LiteralPath Tests -Filter '*.test.mjs').FullName
+```
+
+The earlier playtest notes below describe the project’s controls and features.
+
 ## Playtest 19
 
 Start a fresh match and look for **PLAYTEST 19** in the lobby. To test online with friends, open **Host online with bots.cmd** and share the new invite link. An older host keeps its previous rules.

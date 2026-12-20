@@ -1,7 +1,7 @@
 #include "PortPawn.h"
 #include "PortDamage.h"
 
-void FPortSection::BuildBasis()
+void FPortSection::BuildBasis(TConstArrayView<FIntPoint> NormalPairs)
 {
     Normals.Init(FVector::ZeroVector,Points.Num());
     const bool Mapped=UVs.Num()==Points.Num()&&!UVs.IsEmpty();
@@ -24,6 +24,10 @@ void FPortSection::BuildBasis()
         TangentU[A]+=U;TangentU[B]+=U;TangentU[C]+=U;
         TangentV[A]+=V;TangentV[B]+=V;TangentV[C]+=V;
     }
+    // Sum the incident face areas at UV boundaries before building
+    // independent tangent frames for the two texture islands.
+    for(const FIntPoint& Pair:NormalPairs)Normals[Pair.X]+=Normals[Pair.Y];
+    for(const FIntPoint& Pair:NormalPairs)Normals[Pair.Y]=Normals[Pair.X];
     Tangents.Reset();
     if(Mapped)Tangents.Reserve(Points.Num());
     for(int32 I=0;I<Points.Num();I++){
@@ -65,6 +69,13 @@ void APortPawn::DamageVehicle(const FString& Slot,const FString& Model,
             Damage.Deform(Source.Points[J],Size,Bent.Points[J],Wear[J]);
         }
         Bent.BuildBasis();
+        // Retain the same panel correction after the impact. Rotate the
+        // newly deformed basis so dents still change both lobes of the coat.
+        for(const auto& Patch:Source.PanelRotations){
+            const int32 J=Patch.Key;
+            Bent.Normals[J]=Patch.Value.RotateVector(Bent.Normals[J]);
+            Bent.Tangents[J].TangentX=Patch.Value.RotateVector(Bent.Tangents[J].TangentX);
+        }
         Body->UpdateMeshSection(I,Bent.Points,Bent.Normals,Bent.UVs,Wear,Bent.Tangents);
     }
 }
