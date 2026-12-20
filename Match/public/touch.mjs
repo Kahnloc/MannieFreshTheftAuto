@@ -40,13 +40,14 @@ export function stickSteering(dx,radius){
 const bits={fire:K.FIRE,jump:K.JUMP,slide:K.DUCK,special:K.SPECIAL,frag:K.GRENADE,
   reload:K.LOAD,swap:K.SWAP,use:K.USE,gas:K.W,brake:K.S,drift:K.JUMP,wheelie:K.RUN|K.W};
 
-export function touchPad({turn,pause,view,score}){
+export function touchPad({turn,pause,view,score,aimChanged}){
   const pad=document.getElementById('touchPad'),stick=document.getElementById('stick');
   const key=name=>pad.querySelector('[data-key="'+name+'"]');
   const pointers=new Map();
   let vehicle=false,down=false,aim=false,walking=0,pressed=0;
   const held=role=>[...pointers.values()].some(p=>p.role===role);
   function toggleAim(value){
+    if(aim!==value)aimChanged?.(value);
     aim=value;key('aim').setAttribute('aria-pressed',String(value));
   }
   function reset(){

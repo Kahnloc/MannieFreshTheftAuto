@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../Match/public/lib/three.js';
 import {launchEffects} from '../Match/public/launch-fx.mjs';
+import {breakerRim} from '../Match/public/objects.mjs';
 
 function stage(mobile=false){
   const scene=new T.Scene();
@@ -10,6 +11,29 @@ function stage(mobile=false){
   return {fx,batches,counts:()=>batches.map(o=>o.geometry.instanceCount)}
 }
 const origin=new T.Vector3(.18,-.2,-1),axis=new T.Vector3(0,0,-1);
+test('the local Breaker flare stays at the moving rim through recoil and expires after release',()=>{
+  for(const mobile of [false,true]){
+    const {fx,batches,counts}=stage(mobile),gun=new T.Group(),parent=new T.Group();
+    parent.add(gun);parent.rotation.set(1.21,-.11,-.72);parent.updateMatrixWorld(true);
+    const start=new T.Vector3(...breakerRim).applyMatrix4(gun.matrixWorld);
+    fx.flare({gun:3},start,axis.clone().transformDirection(gun.matrixWorld),gun);
+    for(let i=0;i<4;i++){
+      parent.position.set(.3,-.17,-.36-.01*i);
+      parent.rotation.set(1.18-.38*i,.03*i,-.61+.2*i);
+      parent.updateMatrixWorld(true);fx.update(.008);
+      const target=new T.Vector3(...breakerRim).applyMatrix4(gun.matrixWorld);
+      const {centre,direction}=batches[0].geometry.attributes;
+      assert(counts()[0]>=3);
+      for(let j=0;j<3;j++){
+        const p=new T.Vector3().fromBufferAttribute(centre,j).addScaledVector(new T.Vector3().fromBufferAttribute(direction,j),-.5);
+        assert(p.distanceTo(target)<1e-6)
+      }
+    }
+    parent.remove(gun);
+    for(let i=0;i<70;i++)fx.update(.01);
+    assert.deepEqual(counts(),[0,0])
+  }
+});
 for(const gun of [5,6]){
   test('prediction and echo give one launch flash, then a fading wake for slot '+gun,()=>{
     const {fx,counts,batches}=stage();

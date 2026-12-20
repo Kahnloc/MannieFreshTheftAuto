@@ -130,12 +130,15 @@ function beginReload(p,g){
   }else p.loadSpan=p.ammo?tactical:g[4];
   p.load=p.loadSpan
 }
-function advanceReload(p,g){
+function advanceReload(p,g,onShell){
   if(!p.load)return;
   p.load--;
   if(p.gun===6){
     if(!--p.shell){
       p.ammo++;
+      // A buffered trigger can consume this round during the same tick.
+      // Observe the seat before evaluating that trigger or starting a new load.
+      onShell?.(p);
       if(p.load)p.shell=p.shellSpan=p.shellSpan===102?57:42
     }
   }else if(!p.load)p.ammo=g[2];
@@ -183,7 +186,7 @@ function throwStep(p,k,pressed,onThrow){
 // Called once per simulated tick after motion. Pass the rising edges captured
 // before motion updates p.last. The optional callback observes the exact aim
 // at trigger time before the new kick. Only the server resolves actual hits.
-export function combatStep(p,k,pressed,resolveShot,onThrow){
+export function combatStep(p,k,pressed,resolveShot,onThrow,onShell){
   if(p.down){p.preparing=p.underhand=false;return false}
   p.cd=p.cd>0?p.cd-1:0;
   p.spareCd=Math.max(0,p.spareCd-1);
@@ -195,7 +198,7 @@ export function combatStep(p,k,pressed,resolveShot,onThrow){
   }
   if(throwStep(p,k,pressed,onThrow))return false;
   const g=gear[p.gun],tap=p.gun===6;
-  advanceReload(p,g);
+  advanceReload(p,g,onShell);
   if(pressed&K.FIRE){
     p.trigger=tap?9:6;
     p.reloadQueued=false

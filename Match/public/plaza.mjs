@@ -3,29 +3,6 @@ import {rng} from './city.mjs';
 
 // Fitted details follow the existing cover volumes. Keep doorways, lanes,
 // collectible positions, jump surfaces and the authoritative map intact.
-function rosette(){
-  const rand=rng(8312),pos=[],colors=[],indices=[];
-  for(let i=0;i<33;i++){
-    const angle=i*2.4,t=i/32,a=Math.cos(angle),b=Math.sin(angle);
-    const l=(.56+rand()*.18)*(1.-t*.91),height=.22+t*.62;
-    const base=new T.Color(0x3b6657).lerp(new T.Color(0x94af50),rand()*.75);
-    for(let j=0;j<=5;j++){
-      const u=j/5;
-      const r=l*(.025+u*u*.56+u*.43),w=.102*Math.pow(Math.sin((u+.015)*3.086),.63);
-      const y=height*u+Math.sin(u*3.1)*.17;
-      for(let k=-1;k<=1;k++){
-        const n=pos.length/3;
-        pos.push(a*r-b*w*k,y+(k?.02:0),b*r+a*w*k);
-        const tint=base.clone().multiplyScalar((.23+u*1.08)*(k?1.1:.7));
-        colors.push(tint.r,tint.g,tint.b);
-        if(j&&k!==-1)indices.push(n-4,n-1,n,n-4,n,n-3)
-      }
-    }
-  }
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
-  return g
-}
 export function plaza(scene,w,maps,painted){
   const amber=0xb87743,dark=0x242c31,bronze=0x986743,copper=0x975037,cream=0xf3e7d4;
   const banner=painted((c,u,v)=>{
@@ -38,17 +15,15 @@ export function plaza(scene,w,maps,painted){
     c.font='bold 136px Arial';c.textBaseline='middle';c.textAlign='center';
     [...'PORT SOL'].forEach((v,i)=>c.fillText(v,319+149*i,8));
   },1700,256);
-  const scratch=new T.Object3D(),blocks=[],plants=[],labels=[],rand=rng(83);
+  const scratch=new T.Object3D(),blocks=[],labels=[],rand=rng(83);
   function place(list,x,y,z,l,h,d,c,r=0){
     scratch.position.set(x,y,z);scratch.scale.set(l,h,d);scratch.rotation.y=r;scratch.updateMatrix();
     list.push({x,z,m:scratch.matrix.clone(),c:new T.Color(c)})
   }
   const block=(...p)=>place(blocks,...p);
-  function plant(x,y,z,r){place(plants,x,y,z,r,r,r,0xffffff,rand()*6.28)}
   for(const [x,y,z,l,h,d,,m] of w.boxes){
     if(m===0&&l===5.4&&h===.93){
       block(x,.931,z,5.22,.03,1.272,0x37291e);
-      for(let i=-3;i<=3;i++)plant(x+.735*i,.941,z+rand()*.2-.1,.59+rand()*.244);
       block(x,.272,z,5.431,.114,1.431,bronze)
     }
     if(m!==0)continue;
@@ -79,10 +54,7 @@ export function plaza(scene,w,maps,painted){
     }
     if(l===11&&h===1.03){
       block(x,1.144,z,10.78,.052,3.43,0x483527);
-      for(let j=-5;j<=5;j++){
-        plant(x+j*.915,1.148,z+.82,.52+rand()*.32);
-        plant(x+j*.915,1.148,z-.82,.45+rand()*.27)
-      }
+
       for(const s of [-1,1]){
         block(x,1.074,z+1.77*s,11.04,.128,.21,cream);
         if(s>0)block(x,1.074,z,11.04,.123,3.62,cream);
@@ -102,7 +74,6 @@ export function plaza(scene,w,maps,painted){
       block(x,h+.04,z,l+.18,.1,d+.18,cream);
       if(wide){
         block(x,h+.102,z,l-.26,.057,d-.29,0x3f3122);
-        for(let k=-2;k<=2;k++)for(const s of [-1,1])plant(x+k*.92,h+.112,z+s*.46,.42+rand()*.19)
       }
     }
   }
@@ -122,7 +93,6 @@ export function plaza(scene,w,maps,painted){
     scene.add(mesh);groups.push({mesh,rows,far})
   }
   batch(blocks,new T.BoxGeometry(),slats,180);
-  batch(plants,rosette(),new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x0c160b}),106);
   batch(labels,new T.PlaneGeometry(),new T.MeshStandardMaterial({map:banner,roughness:.48,emissiveMap:banner,emissive:0xfbeed6,emissiveIntensity:.4}),175);
   let px=Infinity,pz=Infinity,level='';
   return function update({x,z},profile){

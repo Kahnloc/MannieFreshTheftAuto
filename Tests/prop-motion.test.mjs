@@ -5,6 +5,22 @@ import {gear} from '../Match/public/sim.mjs';
 import {gesture,tracks,exchange} from '../Match/public/prop-motion.mjs';
 import {launchEffects} from '../Match/public/launch-fx.mjs';
 
+test('the support hand leaves and returns on the magazine clock, independently of the shell clock',()=>{
+  for(const gun of gear.keys()){
+    const hand=load=>exchange({gun,load,loadSpan:120},0)?.hand??0;
+    assert.equal(hand(120),0);
+    assert(hand(92)>0&&hand(92)<1);
+    assert.equal(hand(65),1);
+    assert(hand(38)>0&&hand(38)<1);
+    assert.equal(hand(11),0);
+    assert.equal(exchange({gun,load:0,loadSpan:120}),null);
+  }
+  const loading={gun:6,loadSpan:285,load:126,shellSpan:42,shell:42};
+  assert.equal(exchange(loading).hand,0);
+  assert.equal(exchange({...loading,shell:22,load:106}).hand,1);
+  assert.equal(exchange({...loading,shell:1,load:85}).hand,0)
+});
+
 test('each visual pulse settles independently and switching cancels it',()=>{
   assert.equal(gear.length,tracks.length);
   for(const gun of gear.keys()){

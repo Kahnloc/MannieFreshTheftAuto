@@ -19,16 +19,16 @@ function practice(seed){
   return m;
 }
 function approach(i){
-  const m=practice(939+i),v=m.w.venues[Math.floor(i/4)];
-  const entry=v.doors[i%4],label=v.name+' door '+(i%4);
+  const m=practice(939+i),v=m.w.venues[i===12?1:Math.floor(i/4)];
+  const portal=i===12?4:i%4,entry=v.doors[portal],label=v.name+' door '+portal;
   const p=Object.assign(m.add('Bot',true),{
     x:entry.x+entry.nx*3.6,z:entry.z+entry.nz*3.6,shield:0
   });
   return {m,v,entry,label,p};
 }
 
-test('a solo bot crosses every venue from each of the twelve entrances',()=>{
-  for(let i=0;i<12;i++){
+test('a solo bot crosses every venue from all thirteen entrances',()=>{
+  for(let i=0;i<13;i++){
     const {m,v,entry,label,p}=approach(i);
     let entered=false,deep=false,exit;
     for(let tick=0;tick<60*18;tick++){
@@ -49,7 +49,7 @@ test('a solo bot crosses every venue from each of the twelve entrances',()=>{
 });
 
 test('blocked doors prompt a vault through a window before the barricade expires',()=>{
-  for(let i=0;i<12;i++){
+  for(let i=0;i<13;i++){
     const {m,v,entry,label,p}=approach(i);
     const u=entry.nx ? .17 : 2,w=entry.nz ? .17 : 2;
     m.w.covers.push({l:entry.x-u,r:entry.x+u,t:entry.z-w,f:entry.z+w,h:1.95,b:0,until:480});

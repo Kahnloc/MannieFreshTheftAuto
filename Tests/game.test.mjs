@@ -177,9 +177,9 @@ test('real sockets reject invalid codes and replicate movement, kills and discon
     };
     return ws;
   }
-  async function until(fn){
+  async function until(fn,context=()=>fn.toString()){
     for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,20))}
-    throw new Error('network timeout');
+    throw new Error('network timeout waiting for '+context());
   }
   try{
     const bad=connect('Outside','bad');await until(()=>bad.readyState===3);assert.equal(server.game.people.size,0);
@@ -198,7 +198,16 @@ test('real sockets reject invalid codes and replicate movement, kills and discon
     Object.assign(p,{x:traffic.x+1.3,z:traffic.z});
     a.send('[5,512,0,0]');
     await until(()=>[a,b].every(c=>c.cars.get(traffic.id)?.driver===a.id));
-    a.send('[6,1,0,0]');await until(()=>p.seq===6&&traffic.s>2);
+    // The server expires a held input after 260 ms. Keep sending throttle as
+    // the client does, even when the intercepted bike was slowing at a light.
+    let seq=5;
+    const throttle=()=>a.send(JSON.stringify([++seq,K.W,0,0]));
+    throttle();
+    const held=setInterval(throttle,50);
+    try{
+      await until(()=>p.seq>=6&&traffic.driver===a.id&&traffic.s>2,
+        ()=>`bike acceleration (seq ${p.seq}/${seq}, driver ${traffic.driver}, speed ${traffic.s})`);
+    }finally{clearInterval(held)}
     server.game.dent(traffic,999,b.id,5);
     await until(()=>[a,b].every(c=>c.cars.get(traffic.id)?.down>0&&c.events.some(e=>e.type==='boom')));
     assert(p.down>0);assert.equal(p.car,-1);

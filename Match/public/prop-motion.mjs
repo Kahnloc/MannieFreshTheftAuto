@@ -49,7 +49,7 @@ export function gesture(){
 // Four actions overlap: cradle, reach, seat, then settle.
 export function exchange(p,speed=0){
   if(!p.load)return null;
-  const t=1-(p.shell||p.load)/(p.shellSpan||p.load);
+  const t=1-(p.shell||p.load)/(p.shellSpan||p.loadSpan||p.load);
   const short=p.gun===0||p.gun===9,heavy=[5,6,7].includes(p.gun);
   const carry=smooth(t/.28)*(1-smooth((t-.68)/.32));
   const reach=smooth((t-.09)/.28)*(1-smooth((t-.51)/.32));

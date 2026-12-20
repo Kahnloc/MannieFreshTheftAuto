@@ -1,7 +1,9 @@
 .work/
+VisualReview/originals.json
 Dist/
 Binaries/
 DerivedDataCache/
+Content/PortSolGenerated/
 Intermediate/
 Saved/
 .vs/
@@ -9,4 +11,10 @@ Saved/
 *.VC.db
 Match/runtime/
 *.log
+
+# Private FPS reference windows include unlisted owner links.
+FPSReview/Activation.json
+FPSReview/references.json
+FPSReview/Goal.md
+FPSReview/SourceAccess.md
 

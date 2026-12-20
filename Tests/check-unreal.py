@@ -72,6 +72,26 @@ class Assets:
         elif getattr(obj,'name','') in {'M_Fire','M_Smoke'}:
             assert obj.props['blend_mode']=='BLEND_TRANSLUCENT' and obj.props['shading_model']=='MSM_UNLIT'
             assert set(obj.links)=={'MP_EMISSIVE_COLOR','MP_OPACITY'}
+        elif getattr(obj,'name','')=='M_VehicleLens':
+            assert obj.props['two_sided'] and obj.props['blend_mode']=='BLEND_ADDITIVE'
+            assert obj.props['shading_model']=='MSM_UNLIT'
+            assert not obj.props.get('disable_depth_test', False)
+            assert set(obj.links)=={'MP_EMISSIVE_COLOR'}
+            assert obj.links['MP_EMISSIVE_COLOR'].links['Lens'].kind=='MaterialExpressionVertexColor'
+        elif getattr(obj,'name','')=='M_Concert':
+            assert obj.props['two_sided'] and obj.props['blend_mode']=='BLEND_ADDITIVE'
+            assert obj.props['shading_model']=='MSM_UNLIT'
+            assert set(obj.links)=={'MP_WORLD_POSITION_OFFSET','MP_EMISSIVE_COLOR','MP_OPACITY'}
+            tilt=obj.links['MP_OPACITY'].links['Tilt']
+            assert tilt==obj.links['MP_WORLD_POSITION_OFFSET'].links['Tilt']
+            assert tilt.links['Clock'].props['parameter_name']=='StrandTime'
+            assert obj.links['MP_OPACITY'].links['Phase'].props['parameter_name']=='PortSky'
+        elif getattr(obj,'name','')=='M_FootContact':
+            assert obj.props['blend_mode']=='BLEND_TRANSLUCENT' and obj.props['shading_model']=='MSM_UNLIT'
+            assert obj.props['two_sided'] and set(obj.links)=={'MP_OPACITY'}
+            density=obj.links['MP_OPACITY'].links
+            assert density['Density'].kind=='MaterialExpressionVertexColor'
+            assert density['UV'].kind=='MaterialExpressionTextureCoordinate'
         elif hasattr(obj,'name'):
             assert set(['MP_BASE_COLOR','MP_ROUGHNESS','MP_METALLIC'])<=set(obj.links),obj.name
         return True
@@ -130,6 +150,65 @@ for _ in range(2):
     assert set(['M_Asphalt','M_Office','M_CurtainWall','M_Shopfront','M_Concrete','M_Marking','M_Paving','M_Water','M_Paint','M_Glow','M_Fire','M_Smoke','M_Bodywork','M_Headlight'])<=set(graphs)
     assert 'MP_NORMAL' in graphs['M_Asphalt'].links
     assert 'MP_OPACITY' in graphs['M_Windshield'].links
+    assert 'MP_OPACITY' in graphs['M_Room_pane'].links
+    assert 'MP_OPACITY' in graphs['M_Room_officeGlass'].links
+    assert 'MP_EMISSIVE_COLOR' in graphs['M_Room_officeGlass'].links
+    assert any(n.props.get('parameter_name')=='SuiteReflection' for n in graphs['M_Room_officeGlass'].nodes)
+    assert 'M_Room_hours' in graphs
+    hall=graphs['M_Room_coralHall'].links
+    dye=hall['MP_BASE_COLOR']
+    for pin in ('Wood','Stone','Cloth'):
+        assert pin in dye.links
+    for prop in ('MP_ROUGHNESS','MP_METALLIC'):
+        assert hall[prop].links['T'] is dye.links['Tag']
+    assert hall['MP_EMISSIVE_COLOR'].links['Sheen'].links['Tag'] is dye.links['Tag']
+    assert 'Cabinet' in graphs['M_Room_coralLight'].links['MP_EMISSIVE_COLOR'].links
+    for name in ('M_Room_coralLight','M_Room_coralHall'):
+        for expression in graphs[name].nodes:
+            assert not re.search(r'\b(mix|fract|vec[23])\b',expression.props.get('code',''))
+    assert 'MP_WORLD_POSITION_OFFSET' in graphs['M_Room_spanCars'].links
+    assert 'M_Room_launch' in graphs
+    for key in ('M_Water','M_Room_spanCars'):
+        assert any(n.props.get('parameter_name')=='StrandTime' for n in graphs[key].nodes)
+    assert 'M_FootContact' in graphs
+    assert 'M_VehicleLens' in graphs
+    for i in range(6):
+        fabric=graphs['M_Mapped_promenade'+str(i)].links['MP_BASE_COLOR'].links
+        assert fabric['Mask'].kind=='MaterialExpressionVertexColor'
+        assert fabric['Photo'].props['texture']==textures['promenade'+str(i)]
+        actor=graphs['M_Mapped_promenade'+str(i)]
+        switch=actor.links['MP_WORLD_POSITION_OFFSET']
+        assert switch.kind=='MaterialExpressionPreviousFrameSwitch'
+        for label,prefix in [('Current Frame',''),('Previous Frame','Last')]:
+            shader=switch.links[label]
+            assert shader.links['Address'].props['coordinate_index']==1
+            for key,source in [('Cursor',prefix+'PoseRows'),('Basis',prefix+'PoseBasis'),('Atlas','PoseTable')]:
+                assert shader.links[key].props['parameter_name']==source
+            assert 'rotated*327.67' in shader.props['code']
+        shading=actor.links['MP_NORMAL'].links['Direction']
+        assert shading.kind=='MaterialExpressionVertexInterpolator' and not actor.props['tangent_space_normal']
+        assert 'texel.x+1' in shading.links[''].props['code']
+    plate=graphs['M_Registration']
+    assert any(n.props.get('parameter_name')=='PlateRow' for n in plate.nodes)
+    assert any(n.props.get('texture')==textures['registration'] for n in plate.nodes)
+    for label in ('M_Asphalt','M_Marking','M_Paving'):
+        params=[n.props.get('parameter_name') for n in graphs[label].nodes]
+        assert params.count('StreetRadiance')==5
+        radiance=graphs[label].links['MP_EMISSIVE_COLOR']
+        if label=='M_Paving':
+            assert 'bounceGlow' in radiance.props['code'] and 'Previous' in radiance.links
+            radiance=radiance.links['Previous']
+        assert {'PatchMap','Grit','Wet','Radiance'}<=radiance.links.keys(),label
+        assert radiance.links['PatchMap'] is radiance.links['Wet'].links['PatchMap'],label
+        assert radiance.links['Grit'] is radiance.links['Wet'].links['Grit'],label
+        assert all(p in params for p in ('MirrorF','MirrorU','MirrorV','MirrorReady','PortSky'))
+        assert 'MP_EMISSIVE_COLOR' in graphs[label].links
+    for name in ('M_Room_joinery','M_Room_fitout'):
+        assert 'MP_EMISSIVE_COLOR' in graphs[name].links
+    for label in ('Room_quarry','Room_vinyl','Room_ceramic','Room_flat','Room_metal'):
+        mat=graphs['M_'+label]
+        assert 'MP_EMISSIVE_COLOR' in mat.links
+        assert any(n.props.get('parameter_name')=='PortSky' for n in mat.nodes)
     for finish in ('M_Bodywork','M_Windshield','M_Headlight'):
         # Unmapped palette swatches keep their base colour in the material.
         # The mesh colour and UVs remain available for wear on both LODs.
@@ -138,6 +217,16 @@ for _ in range(2):
         assert base.links['Panel'].kind=='MaterialExpressionVertexColor'
         assert base.links['UV'].kind=='MaterialExpressionTextureCoordinate'
     assert 'M_Skyline' in graphs
+    switch=next(n for n in graphs['M_Skyline'].nodes if n.kind=='MaterialExpressionReflectionCapturePassSwitch')
+    assert switch.links['Default'].props['r']==1. and switch.links['Reflection'].props['r']==0.
+    for label in ['Skyline','TrimAlloy','TrimLamp','CurtainWall','Office','Asphalt','Paving','Shopfront','Bodywork','Water']:
+        graph=graphs['M_'+label]
+        assert 'MP_EMISSIVE_COLOR' in graph.links
+        assert any(n.props.get('parameter_name')=='PortSky' for n in graph.nodes),label
+    for label in ['Broadleaf','GroveCard']:
+        graph=graphs['M_'+label]
+        assert graph.props['two_sided'] and graph.props['blend_mode']=='BLEND_MASKED'
+        assert 'MP_OPACITY_MASK' in graph.links
     charged=graphs['M_Electrified']
     normal=graphs['M_Mapped_runner']
     assert 'MP_EMISSIVE_COLOR' not in normal.links

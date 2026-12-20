@@ -22,6 +22,8 @@ export function fit(mesh,size){
 export const lengths=[.265,.84,.73,.98,.86,.96,.69,.92,1.034,.35,.805];
 export const rear=[.083,.264,.269,.279,.246,.327,.275,.269,.24,.081,.256];
 export const top=[.064,.104,.098,.023,.061,.079,.113,.081,.094,.021,.095];
+// Centre of the upper opening. The magazine tube projects slightly farther.
+export const breakerRim=Object.freeze([0,.00542,-.69124]);
 export function blaster(index,model){
   const root=new T.Group();
   root.userData.slot=index;

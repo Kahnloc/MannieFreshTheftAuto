@@ -1,27 +1,42 @@
 import * as T from './lib/three.js';
 import {GLTFLoader} from './lib/GLTFLoader.js';
 import {signs,trafficLights} from './streets.mjs';
-import {rollVehicle,vehicleImpact,releaseVehicle} from './motors.mjs';
+import {rollVehicle,vehicleImpact,releaseVehicle,trafficPreview} from './motors.mjs';
 import {bikePose,chassis} from './vehicle-dynamics.mjs';
 import {facing,recovery} from './crashes.mjs';
 import {tyreTracks} from './drive-feedback.mjs';
 import {gesture,exchange} from './prop-motion.mjs';
+import {separateMagazine,magazineClock,carryMagazine} from './carbine.mjs';
+import {cometClock,cometRound,carryComet} from './comet-motion.mjs';
 import {actionEffects} from './effects.mjs';
 import {blaster,piece,propSizes,fit,detailFinish} from './objects.mjs';
-import {feel,reloadCycle,arcGuide} from './handling.mjs';
-import {frameView} from './view-rig.mjs';
+import {feel,aimView,reloadCycle,arcGuide} from './handling.mjs';
+import {frameView,breakerMotion,braceBreaker} from './view-rig.mjs';
 import {orb,worldOrbs,drawRefills} from './orbs.mjs';
 import {roadside} from './roadside.mjs';
 import {electrify,releaseCharge} from './charge.mjs';
+import {shoulderView,placeShoulder} from './shoulder.mjs';
 import {springFX} from './style-runner.mjs';
 import {poseParams,PLAYER_SCALE} from './hit-rig.mjs';
 import {newBody,pose,poseHands} from './actors.mjs';
 import {wardrobe} from './cast.mjs';
+import {promenade} from './promenade.mjs';
+import {addPavilion} from './pavilion.mjs';
+import {headland} from './headland.mjs';
+import {eastShoreMeshes,beachFrontMeshes} from './east-shore.mjs';
+import {canalShore} from './keys.mjs';
+import {quayGardens} from './quay-gardens.mjs';
+import {outerBank} from './outer-bank.mjs';
 import {terrace} from './terrace.mjs';
 import {plaza} from './plaza.mjs';
 import {strand} from './strand.mjs';
+import {clubScene} from './roof-club.mjs';
 import {optics} from './optics.mjs';
-import {MobileResolution,mobileRatio} from './mobile-render.mjs';
+import {streetLighting} from './coastal-light.mjs';
+import {prepareSurfaces,preparePasses,prepareDamageDraw,prepareBindings} from './surface-loading.mjs';
+import {trafficLighting} from './traffic-lighting.mjs';
+import {distantTraffic} from './traffic-distance.mjs';
+import {MobileResolution,mobileRatio,webkitViewport} from './mobile-render.mjs';
 import {architecture as skyline} from './architecture.mjs';
 import {interiors} from './interiors.mjs';
 import {architecture,daylight,streetProps} from './environment.mjs';
@@ -45,7 +60,7 @@ export function aimPoint(world,player,people,cars,dir){
   for(const c of cars)if(!c.down&&Math.abs(c.x-o[0])<hit+3&&Math.abs(c.z-o[2])<hit+3)hit=carRay(c,o,d,hit);
   return new V(...o).addScaledVector(dir,hit)
 }
-export async function renderCity(canvas,w,mobile=false){
+export async function renderCity(canvas,w,mobile=false,reloadSound=()=>{}){
   const renderer=new T.WebGLRenderer({canvas,antialias:!mobile,powerPreference:'high-performance'});
   const scene=new T.Scene(),cam=new T.PerspectiveCamera(72,1,.033,4700),sun=new T.DirectionalLight(0xffd4a6,5.17);
   scene.fog=new T.FogExp2(0xbacddd,.00226);
@@ -56,19 +71,33 @@ export async function renderCity(canvas,w,mobile=false){
   sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00012;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const bounce=new T.DirectionalLight(0xffe8cf,0);bounce.position.set(-3.5,3,-4);scene.add(bounce);
-  const names=[...Object.keys(propSizes).filter(k=>!['oak','palm','hedge'].includes(k)),...castNames.map((_,i)=>'cast'+i),'sling','vector',...fleet.flatMap((_,i)=>i===3?[]:['motor'+i]),...fleet.map((_,i)=>'v'+i),...gear.map((_,i)=>'kit'+i)];
+  const names=[...Object.keys(propSizes).filter(k=>!['oak','palm','hedge','pink'].includes(k)),...castNames.map((_,i)=>'cast'+i),'sling','vector',...fleet.flatMap((_,i)=>i===3?[]:['motor'+i]),...fleet.map((_,i)=>'v'+i),...gear.map((_,i)=>'kit'+i)];
   const compact=/^(?:cast|kit|district|block|works|vector$|motor[0-8]$)/;
-  const [maps,assets]=await Promise.all([daylight(scene,renderer,w,mobile),Promise.all([...names,'district','block','works'].map(async n=>[n,(await loader.loadAsync((mobile&&compact.test(n)?'art/mobile/':'art/')+n+'.glb')).scene]))]);
-  const models=Object.fromEntries(assets),populate=streetProps(scene,w,models,maps,renderer);
+  const guestFile=mobile?'art/mobile/sidewalk.bin':'art/promenade.bin';
+  const [lod,maps,assets]=await Promise.all([new T.FileLoader().setResponseType('arraybuffer').loadAsync(guestFile),daylight(scene,renderer,w,mobile),Promise.all([...names,'district','block','works','terrace-guests'].map(async n=>[n,(await loader.loadAsync((mobile&&compact.test(n)?'art/mobile/':'art/')+n+'.glb')).scene]))]);
+  const models=Object.fromEntries(assets);
   models.probe=maps.probe;
+  models.phase=maps.air.phase;
   models.mobile=mobile;
+  const populate=streetProps(scene,w,models,maps,renderer);
   const updateArchitecture=skyline(scene,w,maps),expose=optics(renderer),beach=strand(scene,w,maps);
+  const roofGarden=clubScene(scene,models['terrace-guests']);
+  const updatePavilion=addPavilion(scene,maps,mobile,models['terrace-guests']);
+  headland(scene,maps,[...eastShoreMeshes(),...beachFrontMeshes(),...canalShore(),...quayGardens(),...outerBank()]);
   const indoor=interiors(scene,w,maps,mobile,hemi,models);
+  const light=streetLighting(scene,renderer,maps,sun,hemi,bounce,mobile);
+  const illuminate=trafficLighting(scene,maps,mobile);
+  const farCars=distantTraffic(scene,w.cars);
   const tracks=tyreTracks(scene,mobile);
   const garden=plaza(scene,w,maps,painted),shops=terrace(scene,w,maps,painted);
   // A mobile display can afford finer pixels without paying the desktop
   // Ultra geometry, 4x HDR multisampling and screen-space effects costs.
   const auto=new MobileResolution();
+  const appleTouch=mobile&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||
+    (navigator.maxTouchPoints>1&&navigator.platform==='MacIntel'));
+  const stableViewport=appleTouch?webkitViewport(renderer,canvas):null;
+  const quarterTurn=stableViewport?new T.Matrix4().makeRotationZ(-Math.PI/2):null;
+  let lastRatio=0,portraitBuffer=false;
   let mode=mobile?'auto':'high',profile=mobile?'fast':'high',lastWidth=0,lastHeight=0;
   if(mobile){
     sun.shadow.mapSize.set(1024,1024);
@@ -92,9 +121,10 @@ export async function renderCity(canvas,w,mobile=false){
       profile==='fast'?Math.min(.83,1280/width):
       profile==='ultra'?Math.min(Math.max(1.25,devicePixelRatio),2,2880/width):
       Math.min(devicePixelRatio,1.5,1920/width);
-    if(width===lastWidth&&height===lastHeight&&ratio===renderer.getPixelRatio())return;
-    lastWidth=width;lastHeight=height;
-    renderer.setDrawingBufferSize(width,height,ratio);
+    if(width===lastWidth&&height===lastHeight&&ratio===lastRatio)return;
+    lastWidth=width;lastHeight=height;lastRatio=ratio;
+    if(stableViewport)portraitBuffer=stableViewport(width,height,ratio,devicePixelRatio);
+    else renderer.setDrawingBufferSize(width,height,ratio);
     cam.aspect=width/height;cam.updateProjectionMatrix();
     auto.reset()
   }
@@ -108,19 +138,32 @@ export async function renderCity(canvas,w,mobile=false){
   const frustum=new T.Frustum(),projection=new T.Matrix4(),bounds=new T.Sphere();
   // The mobile shadow texture contains static scenery only. Vehicles and
   // players retain their separate contact shadows as they move.
-  let shadowX=Infinity,shadowZ=Infinity;
+  let shadowX=Infinity,shadowZ=Infinity,shadowExtent=57;
+  const lightAim=new V();
   const sunOffset=new V(-85,73,68);
   function lightStreet(){
+    // Above street level, centre the same shadow map on the blocks
+    // ahead. Keep the original texel density for street combat.
+    const height=Math.max(0,cam.position.y-7);
+    const extent=57+Math.min(108,Math.round(height*.72)*2);
+    const lead=Math.min(105,height*1.32);
+    lightAim.set(0,0,-1).applyQuaternion(cam.quaternion);
+    const x=cam.position.x+lead*lightAim.x,z=cam.position.z+lead*lightAim.z;
     if(mobile){
-      if(Math.abs(cam.position.x-shadowX)<9&&Math.abs(cam.position.z-shadowZ)<9&&
+      if(Math.abs(x-shadowX)<9&&Math.abs(z-shadowZ)<9&&Math.abs(extent-shadowExtent)<6&&
         !renderer.shadowMap.needsUpdate)return;
       renderer.shadowMap.needsUpdate=true;
       scene.traverseVisible(o=>{if(o.isMesh&&!o.isInstancedMesh)o.castShadow=false});
     }
-    shadowX=Math.round(cam.position.x/4)*4;
-    shadowZ=Math.round(cam.position.z/4)*4;
-    sun.target.position.set(shadowX,0,shadowZ);
-    sun.position.copy(sun.target.position).add(sunOffset)
+    if(extent!==shadowExtent){
+      shadowExtent=extent;
+      Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,far:360+extent-57});
+      sun.shadow.camera.updateProjectionMatrix()
+    }
+    shadowX=Math.round(x/4)*4;
+    shadowZ=Math.round(z/4)*4;
+    sun.target.position.set(shadowX,Math.round(lead*.17),shadowZ);
+    sun.position.copy(sun.target.position).addScaledVector(sunOffset,1+lead*.007)
   }
   const batches=new Map(),groups=[],materials=new Map(),temp=new T.Object3D();
   for(let b of w.boxes){
@@ -151,7 +194,7 @@ export async function renderCity(canvas,w,mobile=false){
   const plane=new T.PlaneGeometry();
   signs(scene,w,groups,painted);
   // Thousands of distant signs never move. Detach out-of-range pieces
-  // instead of walking their matrices on every mobile frame.
+  // instead of walking their matrices on every frame.
   let streetX=Infinity,streetY=Infinity,streetZ=Infinity;
   function streetDetail(){
     const p=cam.position;
@@ -159,7 +202,7 @@ export async function renderCity(canvas,w,mobile=false){
     streetX=p.x;streetY=p.y;streetZ=p.z;
     for(const [mesh,r,pt] of groups){
       const visible=pt.distanceToSquared(p)<r*r;
-      if(mobile&&mesh.visible!==visible){
+      if(mesh.visible!==visible){
         if(visible)scene.add(mesh);else mesh.removeFromParent()
       }
       mesh.visible=visible
@@ -176,7 +219,11 @@ export async function renderCity(canvas,w,mobile=false){
   const tireShadows=new T.InstancedMesh(plane,blobMat,512);
   tireShadows.frustumCulled=false;
   scene.add(tireShadows);
+  const visitors=promenade(scene,avatars,mobile,plane,blobMat,lod,maps.air.phase);
   const wheelPoint=new V();
+  function onApron(x,z){
+    return x> -76.58&&x< -60.94&&z>27.94&&z<61.54
+  }
   const carTemplates=fleet.map((m,i)=>{
     const root=fit(models['v'+i].children[0],[m[5],m[7],m[6]]);
     root.rotation.y=Math.PI;
@@ -196,9 +243,8 @@ export async function renderCity(canvas,w,mobile=false){
   }
   const riders=new Map([7,8,11,12].map(t=>[t,seated(t)]));
   const cars=w.cars.map(([x,z,a,t],i)=>{
-    let o=carTemplates[t].clone();o.position.set(x,.018,z);o.rotation.y=-a;
+    let o=carTemplates[t].clone();o.userData.floorActor=true;o.position.set(x,.018,z);o.rotation.y=-a;
     if(isBike(t)){o.userData.rider=riders.get(t).clone();o.add(o.userData.rider)}
-    if(!mobile)scene.add(o);
     return o
   });
   const gunTemplates=gear.map((_,i)=>blaster(i,models['kit'+i]));
@@ -212,8 +258,11 @@ export async function renderCity(canvas,w,mobile=false){
   });
   let hands=handSets[0];hands.visible=true;
   const viewModels=gunTemplates.map(template=>detailFinish(template.clone(),maps));
+  const magazine=separateMagazine(viewModels[1]),cycleMagazine=magazineClock();
+  const round=cometRound(),cycleShell=cometClock();
+  arms.add(round);
   // Keep view models inside their own depth range without changing their FOV.
-  for(const model of [...handSets,held,...viewModels])model.traverse(o=>{
+  for(const model of [...handSets,held,round,...viewModels])model.traverse(o=>{
     if(!o.isMesh)return;
     const original=o.material,hook=original.onBeforeCompile;
     const material=o.material=original.clone();o.castShadow=false;
@@ -228,16 +277,53 @@ export async function renderCity(canvas,w,mobile=false){
   // is idle. Warm the actual match variant before a second player joins.
   const fx=actionEffects(scene,cam,mobile),springs=springFX(scene);
   const heat=new T.Color(0xffa259);
-  const gunLight=new T.PointLight(0xffe6ce,0,1.2);gunLight.position.set(.39,.26,-.19);cam.add(gunLight);
+  const gunLight=new T.PointLight(0xffe6ce,0,1.2);
+  scene.add(gunLight);
   const preview=new T.Group();
   const readyBodies=avatars.map((source,i)=>{
     renderer.initTexture(source.material.map);
     return outfit(i)
   });
-  preview.add(...readyBodies,...viewModels);
-  await renderer.compileAsync(preview,cam,scene);
+  const vehicles=await trafficPreview(models,carTemplates);
+  preview.add(...readyBodies,...viewModels,vehicles,drawOrbs.preview(),fx.preview());
+  // The four traffic rider poses share a rigid mesh shader. Compiling the
+  // skinned player does not prepare that program for the first bike in view.
+  preview.add(riders.get(7).clone());
+  preview.add(beach.preview());
+  // World pickups and held props share images but use different programs.
+  // Only the preview gets the duplicates. The gameplay hierarchy stays intact.
+  for(const model of gunTemplates)model.traverse(o=>{
+    if(o.isMesh)preview.add(new T.Mesh(o.geometry,o.material))
+  });
+  // Smoke and flash batches are allocated before the first frame but stay
+  // hidden until the first impact. Reuse their material without reparenting.
+  const roomDepth=new Set();
+  scene.traverse(o=>{
+    if(!o.isMesh)return;
+    if(o.userData.venueSurface&&o.castShadow&&!mobile){
+      const map=o.material.map,side=o.material.side===T.DoubleSide?T.DoubleSide:T.BackSide;
+      const key=side+'/'+!!map;
+      if(!roomDepth.has(key)){
+        roomDepth.add(key);
+        preview.add(new T.Mesh(o.geometry,new T.MeshDepthMaterial({map,side,depthPacking:T.RGBADepthPacking})))
+      }
+    }
+    const effect=o.material?.isShaderMaterial&&o.material.transparent;
+    if(o.isInstancedMesh&&(effect||o.userData.venueSurface||o.material?.isMeshStandardMaterial&&!o.material.map)){
+      // Headlight footprints read instanceMatrix. Preserve the same vertex
+      // attributes during compilation as the live vehicle and building draws.
+      const sample=new T.InstancedMesh(o.geometry,o.material,1);
+      if(o.instanceColor)sample.setColorAt(0,new T.Color());
+      preview.add(sample)
+    }else if(o.userData.venueSurface||effect)
+      preview.add(new T.Mesh(o.geometry,o.material))
+  });
+  await prepareSurfaces(renderer,preview,mobile);
+  await preparePasses(expose.prepare,preview,cam,scene,profile);
+  if(!mobile&&expose.hdr&&profile!=='fast')prepareDamageDraw(renderer,vehicles,scene);
   preview.clear();
-  await renderer.compileAsync(arms,cam,scene);
+  await expose.prepare(arms,cam,scene,profile);
+  await prepareBindings(renderer);
   const marks=['reticle','hit','amount'].map(id=>document.getElementById(id));
   let viewGun=null,gunId=-1;
   const ring=new T.RingGeometry(.54,.62,36),flat=c=>new T.MeshBasicMaterial({color:c,side:T.DoubleSide});
@@ -246,8 +332,8 @@ export async function renderCity(canvas,w,mobile=false){
     r.rotation.x=-Math.PI/2;o.add(r);
     let model=gunTemplates[t].clone();model.scale.setScalar(1.42);o.add(model);
     let beam=new T.Mesh(B,m);beam.scale.set(.028,1.88,.028);beam.position.y=.94;o.add(beam);
+    o.userData.floorActor=true;
     o.position.set(x,y+.093,z);
-    if(!mobile)scene.add(o);
     return o
   });
   for(let [x,z,y] of w.pads){
@@ -264,16 +350,18 @@ export async function renderCity(canvas,w,mobile=false){
     const body=readyBodies[lookId]||outfit(lookId);
     readyBodies[lookId]=null;
     const root=new T.Group();body.rotation.y=Math.PI;
+    root.userData.floorActor=true;
     root.add(body);const shadow=blob(root,1.35,1.12);scene.add(root);root.position.set(p.x,p.y,p.z);
     const label=document.createElement('div');label.className='enemy';label.textContent=p.name;
     label.appendChild(document.createElement('i'));layer.appendChild(label);
     const grenade=orb(painted);grenade.visible=false;root.add(grenade);
-    const data={root,body,shadow,grenade,gesture:gesture(),gun:null,last:-1,label,hurt:0,down:0,side:1,pulse:0,dust:0};
+    const data={root,body,lookId,shadow,grenade,gesture:gesture(),gun:null,last:-1,label,hurt:0,down:0,side:1,pulse:0,dust:0};
     runners.set(p.id,data);return data
   }
-  const motion=gesture();
+  const motion=gesture(),breaker=breakerMotion();
+  const breakerShots=[];
   let swap=0,shake=0,land=0,wasFloor=true,headY=EYE,bob=0,ads=0,roll=0,tilt=0,nextPuff=0;
-  let punch=0,impulse=0,toss=0;
+  let punch=0,impulse=0,toss=0,shoulderPace=0,handReach=0;
   function effect(e,self,third){
     if(e.type==='throw'&&e.id===self)toss=1;
     if(e.type==='tersla'&&(e.id!==self||third))fx.electricBurst(new V(...e.o));
@@ -305,7 +393,10 @@ export async function renderCity(canvas,w,mobile=false){
         if(own)motion.trigger(e.gun,e.serial);
         if(actor)actor.gesture.trigger(e.gun,e.serial)
       }
-      fx.flash(e,own&&!third?viewGun:actor?.root.visible?actor.gun:null)
+      // Use the pose drawn for this input, including the first frame of
+      // recovery from sprint. Prediction and audio still run on the edge.
+      if(own&&!third&&e.gun===3)breakerShots.push(e);
+      else fx.flash(e,own&&!third?viewGun:actor?.root.visible?actor.gun:null)
     }
     if(e.type==='impact'||e.type==='scatter')fx.crash(e);
     if(e.type==='boom')shake=Math.max(shake,fx.boom(e))
@@ -333,7 +424,14 @@ export async function renderCity(canvas,w,mobile=false){
       if(!wasFloor&&p.floor)land=.105;
       wasFloor=p.floor;land*=Math.exp(-dt*13);
       headY+=(eye(p)-p.y-headY)*Math.min(1,dt*18);
-      ads+=(p.ads-ads)*Math.min(1,dt*28);shake*=Math.exp(-dt*6.5);
+      const view=car||third||p.down||p.tumble;
+      const wide=mobile?Math.min(1.36,Math.max(1,1.05/cam.aspect)):1;
+      if(view)ads+=(p.ads-ads)*Math.min(1,dt*28);
+      else{
+        const next=aimView(ads,cam.fov,p.ads,style.zoom,speed,wide,dt);
+        ads=next.pose;cam.fov=next.fov
+      }
+      shake*=Math.exp(-dt*6.5);
       const a=p.a+(p.preparing?0:p.sway),aim=p.p+(p.preparing?0:p.climb);
       let dir=new V(...look(a,aim));
       const nod=(p.floor&&!car&&!p.slide?Math.sin(bob*2)*Math.min(speed,8)*.004:0)*(1-ads);
@@ -347,45 +445,70 @@ export async function renderCity(canvas,w,mobile=false){
         head.y=p.y+T.MathUtils.lerp(.58+.4*(tumble.clearance??1),headY,rise);
         dir.set(...look(a,T.MathUtils.lerp(clamp(aim,-.42,.18),aim,rise)));
       }
-      const view=car||third||p.down||tumble;
+      const framed=third&&!car&&!p.down&&!tumble;
+      shoulderPace=T.MathUtils.damp(shoulderPace,T.MathUtils.smoothstep(speed,.9,6.35),5.8,dt);
+      const shoulder=framed||rise&&third?shoulderView(a,aim,cam.aspect,shoulderPace,ads):null;
+      let tucked=false,lowerAngle=0;
       cam.position.copy(head);
-      if(view){
+      if(framed){
+        const origin=head.toArray();
+        const arm=placeShoulder(shoulder,(direction,len)=>sceneRay(w,origin,direction.toArray(),len));
+        tucked=arm.travel<.58;
+        lowerAngle=arm.lowerAngle;
+        cam.position.addScaledVector(arm.direction,arm.travel);
+        cam.position.y=Math.max(.32,cam.position.y);
+      }else if(view){
         const boom=car?(motorcycle?4.95:4.72+fleet[car.t][6]*.47)+pace*1.16:0;
         let offset=dir.clone().multiplyScalar(car?-boom:tumble?-4.22:-3.3+ads*1.42);
         offset.add(new V(Math.cos(a),0,Math.sin(a)).multiplyScalar(car?0:tumble?1.02:.62));
         offset.y+=car?(motorcycle?1.03:1.23)-.13*pace:tumble?1.09:.37;
         if(rise){
-          const end=third?dir.clone().multiplyScalar(-3.3).add(new V(.62*Math.cos(a),.37,.62*Math.sin(a))):new V();
+          const end=third?shoulder.offset:new V();
           offset.lerp(end,rise)
         }
         let distance=offset.length();offset.normalize();
         let limit=sceneRay(w,head.toArray(),offset.toArray(),distance);
-        cam.position.addScaledVector(offset,Math.max(.04,limit-.16));cam.position.y=Math.max(.32,cam.position.y);
+        const travel=Math.max(.04,limit-.16);
+        cam.position.addScaledVector(offset,travel);cam.position.y=Math.max(.32,cam.position.y);
       }
       cam.position.y+=(Math.random()-.5)*shake*.26;
-      let reach=tumble?1.1+33.9*rise:35;
+      let reach=tumble?1.1+33.9*rise:framed?24:35;
       cam.lookAt(head.clone().addScaledVector(dir,reach));
+      if(lowerAngle)cam.rotateX(-lowerAngle);
       roll+=((car?clamp(car.lean*(motorcycle?.038:.014),-.073,.073):p.slide?.064:-Math.sin(bob)*Math.min(speed,7)*.0018)-roll)*Math.min(1,dt*10);
       cam.rotateZ(roll);cam.rotateX(shake*(Math.random()-.5)*.026);
-      const targetFov=car?67+14*pace+2*(car.slip||0):74+clamp((speed-5)*2,0,8)-ads*style.zoom;
-      const wide=mobile?Math.min(1.36,Math.max(1,1.05/cam.aspect)):1;
-      cam.fov+=(targetFov*wide-cam.fov)*Math.min(1,dt*16);
+      if(view){
+        const targetFov=car?67+14*pace+2*(car.slip||0):framed?
+          T.MathUtils.lerp(shoulder.vertical,74-style.zoom,ads):74+clamp((speed-5)*2,0,8)-ads*style.zoom;
+        cam.fov+=(targetFov*wide-cam.fov)*Math.min(1,dt*16)
+      }
       arms.visible=!view&&!(p.gun===8&&p.ads>.8&&!p.preparing);
       if(gunId!==p.gun){
         if(viewGun)arms.remove(viewGun);
-        swap=gunId<0?0:1;gunId=p.gun;viewGun=viewModels[p.gun];arms.add(viewGun)
+        swap=gunId<0?0:1;handReach=tilt=0;gunId=p.gun;viewGun=viewModels[p.gun];arms.add(viewGun)
       }
       held.visible=!!p.preparing;viewGun.visible=!held.visible;
-      const reload=reloadCycle(p),clip=exchange(p,speed),pulse=motion.step(dt,p.gun);
+      const feed=cycleShell(p,dt,arms.visible,cam.aspect);
+      const reload=gunId===6?0:reloadCycle(p),clip=gunId===6?null:exchange(p,speed),pulse=motion.step(dt,p.gun);
       swap*=Math.exp(-dt*22);
       tilt+=(reload-tilt)*Math.min(1,dt*18);
       punch*=Math.exp(-13*dt);impulse*=Math.exp(-5.5*dt);
       const sprint=!car&&!p.duck&&p.floor?clamp((speed-5)/1.6,0,1)*(1-ads):0;
-      frameView(arms,gunId,{ads,tilt,sprint,bob,nod,swap,impulse,punch,pulse,clip,toss,
+      const carriage=cycleMagazine(p,dt,reloadSound,tilt,clip);
+      if(carriage)tilt=carriage.tilt;
+      const carry=breaker(p,speed,dt,arms.visible);
+      frameView(arms,gunId,{ads,tilt,sprint,bob,nod,swap,impulse,punch,pulse,carry,feed,clip:carriage?.clip??clip,toss,
         preparing:p.preparing,underhand:p.underhand,aspect:cam.aspect});
       const nextHands=handSets[p.lookId??0];
       if(hands!==nextHands){hands.visible=false;hands=nextHands;hands.visible=true}
-      poseHands(hands,clip?.hand??tilt,held.visible,held.visible?undefined:gunId,ads);
+      handReach=carriage&&magazine?carriage.reach:T.MathUtils.damp(handReach,clip?.hand??0,clip?24:37,dt);
+      poseHands(hands,handReach,held.visible,held.visible?undefined:gunId,ads);
+      carryComet(hands,round,feed);
+      if(gunId===3&&!held.visible)braceBreaker(hands,arms,carry.lift,cam.aspect);
+      if(magazine){
+        if(carriage)carryMagazine(hands,magazine,carriage);
+        else magazine.position.set(0,0,0)
+      }
       electrify(hands,arms.visible&&p.tersla>0,time,true);
       gunLight.color.set(p.tersla>0?0x48deff:0xffe6ce);
       if(!p.tersla)gunLight.color.lerp(heat,pulse.shine*.84);
@@ -401,6 +524,12 @@ export async function renderCity(canvas,w,mobile=false){
       for(const mark of marks)mark.style.translate=shift;
       for(let q of people){
         const r=runners.get(q.id)||actor(q),own=q.id===p.id,ride=states[q.car];
+        if(q.lookId!==undefined&&r.lookId!==q.lookId){
+          releaseCharge(r.body);r.root.remove(r.body);
+          if(!readyBodies[r.lookId])readyBodies[r.lookId]=r.body;
+          r.lookId=q.lookId;r.body=readyBodies[r.lookId]||outfit(r.lookId);
+          readyBodies[r.lookId]=null;r.root.add(r.body)
+        }
         r.label.hidden=true;
         if(!own&&!q.down&&!p.down){
           const pt=new V(q.x,q.y+(ride?2.23:height(q)+.23),q.z);
@@ -413,7 +542,7 @@ export async function renderCity(canvas,w,mobile=false){
         }
         r.down=q.down?r.down+dt:0;
         const biking=ride&&isBike(ride.t)&&!ride.down;
-        r.root.visible=r.down<1.52&&(!own||!!view&&(third||rise<.84))&&(!ride||biking);
+        r.root.visible=!(own&&tucked)&&r.down<1.52&&(!own||!!view&&(third||rise<.84))&&(!ride||biking);
         r.hurt=Math.max(0,r.hurt-dt*3.4);
         const shot=r.gesture.step(dt,q.gun);
         if(mobile&&!own&&r.root.visible){
@@ -456,26 +585,48 @@ export async function renderCity(canvas,w,mobile=false){
       }
     }
     if(!live){arms.visible=false;gunLight.intensity=0;drawGuide(null)}
+    if(breakerShots.length){
+      const visible=arms.visible&&gunId===3&&viewGun?.visible;
+      for(const event of breakerShots)fx.flash(event,visible?viewGun:null,!!visible);
+      breakerShots.length=0
+    }
     drawOrbs(game.frags,dt);
     refills(cam,time,missing,live);
     maps.seconds.value=time;
     cam.updateProjectionMatrix();populate(cam.position,profile,game.tick,dt);updateArchitecture(cam.position,profile);
+    roofGarden(cam.position);
     indoor(cam.position,profile,live);
+    light.apply(live,cam.position.z,cam.position.y);
     beach(cam.position,profile);garden(cam.position,profile);shops(cam.position,profile);signals(cam.position,game.tick);
     streetDetail();
     street(cam.position,states,time);
+    updatePavilion(cam.position);
+    visitors(cam,time,game.me?game.tick/60:time,live?people:[]);
     let contacts=0;
     const puff=time>=nextPuff;if(puff)nextPuff=time+.11;
+    farCars.begin();
+    cam.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
     for(let i=0;i<cars.length;i++){
       const o=cars[i],s=states[i];
       const distance2=(s.x-cam.position.x)**2+(s.z-cam.position.z)**2;
       o.visible=distance2<(mobile?126:190)**2;
+      o.userData.distant=false;
       if(!o.visible){
-        if(mobile&&o.parent)o.removeFromParent();
+        if(o.parent)o.removeFromParent();
         if(o.userData.gear||o.userData.scars||o.userData.effects||o.userData.impacts?.length)releaseVehicle(o);
+        if(!s.down&&distance2<(mobile?365:510)**2){
+          bounds.center.set(s.x,1,s.z);bounds.radius=4;
+          if(frustum.intersectsSphere(bounds)){
+            farCars.add(s);
+            o.position.set(s.x,.018,s.z);
+            o.rotation.y=-s.a;
+            o.userData.distant=true
+          }
+        }
         continue
       }
-      if(mobile&&!o.parent)scene.add(o);
+      if(!o.parent)scene.add(o);
       if(mobile&&live&&distance2>32*32){
         bounds.center.set(s.x,1,s.z);bounds.radius=5;
         o.visible=frustum.intersectsSphere(bounds);
@@ -486,6 +637,7 @@ export async function renderCity(canvas,w,mobile=false){
         const blend=!live||game.viewTick!==undefined||delta>5||p.car===i?1:Math.min(1,dt*24);
         o.position.x+=(s.x-o.position.x)*blend;o.position.z+=(s.z-o.position.z)*blend;
         o.rotation.y+=wrap(-s.a-o.rotation.y)*blend;
+        o.children[1].position.y=onApron(o.position.x,o.position.z)?.086:.058;
         let body=o.children[0];
         // Set all three angles together. A cloned 180-degree yaw may also
         // be encoded as 180 degrees of pitch and roll.
@@ -499,7 +651,7 @@ export async function renderCity(canvas,w,mobile=false){
           for(const {hub} of o.userData.gear.wheels){
             if(contacts>=tireShadows.instanceMatrix.count)break;
             hub.getWorldPosition(wheelPoint);
-            temp.position.set(wheelPoint.x,.026,wheelPoint.z);
+            temp.position.set(wheelPoint.x,onApron(wheelPoint.x,wheelPoint.z)?.086:.026,wheelPoint.z);
             temp.rotation.set(-Math.PI/2,o.rotation.y,0,'YXZ');
             temp.scale.set(isBike(s.t)?.48:.69,.86,1);temp.updateMatrix();
             tireShadows.setMatrixAt(contacts++,temp.matrix)
@@ -515,18 +667,45 @@ export async function renderCity(canvas,w,mobile=false){
         }
       }
     }
+    farCars.commit();
     tireShadows.count=contacts;tireShadows.instanceMatrix.needsUpdate=true;
+    illuminate(cars,states,cam.position);
     for(let i=0;i<loot.length;i++){
       let o=loot[i];o.visible=live&&!missing[i]&&o.position.distanceToSquared(cam.position)<6500;
-      if(mobile){
-        if(o.visible&&!o.parent)scene.add(o);
-        if(!o.visible&&o.parent)o.removeFromParent()
-      }
+      // Hidden pickups can contain hundreds of nodes. Remove them from
+      // transform traversal on desktop too, preserving the objects for reuse.
+      if(o.visible&&!o.parent)scene.add(o);
+      if(!o.visible&&o.parent)o.removeFromParent()
       if(o.visible){o.children[1].rotation.y=time*1.9;o.children[1].position.y=.89+Math.sin(time*3)*.11}
     }
-    springs.update(dt);fx.update(game.shots,dt,states);
+    springs.update(dt);
+    const shooter=live&&!third&&p.car<0&&!p.down&&!p.tumble?p.id:null;
+    fx.update(game.shots,dt,states,shooter);
     lightStreet();
-    expose(scene,cam,mobile?'fast':profile,live?0:isBike(game.featured??10)?6.08:10.33)
+    if(mobile)populate.selectPlants(frustum,renderer.shadowMap.needsUpdate);
+    if(mobile)populate.selectStreet(frustum,renderer.shadowMap.needsUpdate);
+    if(mobile)for(const room of maps.roomBatches??[]){
+      room.select(frustum,renderer.shadowMap.needsUpdate);
+    }
+    gunLight.position.set(.39,.26,-.19).applyQuaternion(cam.quaternion).add(cam.position);
+    light.reflect(cam,profile,cam.position.y<4.5&&w.venues.some(v=>Math.abs(cam.position.x-v.x)<v.w*.5&&Math.abs(cam.position.z-v.z)<v.d*.5),gunLight);
+    // Rotate clip space only during the final submission. Input, culling,
+    // reticles, names and controls all use the normal, upright projection.
+    if(portraitBuffer){
+      cam.projectionMatrix.premultiply(quarterTurn);
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
+    }
+    const updateWorld=scene.matrixWorldAutoUpdate;
+    // The successful mirror submission has already updated the entire
+    // hierarchy, including the hidden camera and its children. Only the
+    // projection, visibility and light intensity have changed since then.
+    if(maps.air.mirrorEnabled.value||maps.air.floorLive.value)scene.matrixWorldAutoUpdate=false;
+    try{
+      expose(scene,cam,mobile?'fast':profile,live?0:isBike(game.featured??10)?6.08:10.33);
+    }finally{
+      scene.matrixWorldAutoUpdate=updateWorld;
+      if(portraitBuffer)cam.updateProjectionMatrix()
+    }
   }
-  return {draw,effect,quality,get fov(){return cam.fov}}
+  return {draw,effect,quality,lighting:light.select,get fov(){return cam.fov}}
 }

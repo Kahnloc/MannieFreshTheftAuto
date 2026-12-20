@@ -117,14 +117,35 @@ export function blastEffects(scene,camera,mobile){
   const tile=turbulence(),plane=new T.PlaneGeometry(),bits=debris(scene,mobile);
   const lobes=[],marks=[],cap=mobile?23:54;
   let cursor=0,nextMark=0;
+  // The loading pass collects transparent materials even on hidden
+  // meshes. Seed one reusable entry per program without playing an
+  // effect, disturbing random state or filling the pool on a phone.
+  function addSmoke(){
+    const u={noiseMap:{value:tile},seed:{value:new T.Vector2()},size:{value:new T.Vector2()}};
+    for(const k of ['age','alpha','heat','dust','soot'])u[k]={value:0};
+    const mesh=new T.Mesh(plane,new T.ShaderMaterial({uniforms:u,vertexShader,fragmentShader,transparent:true,depthWrite:false}));
+    mesh.frustumCulled=false;mesh.visible=false;scene.add(mesh);
+    lobes.push({mesh,u,age:0,life:0})
+  }
+  function addMark(){
+    const material=new T.ShaderMaterial({
+      uniforms:{tile:{value:tile},opacity:{value:1}},transparent:true,depthWrite:false,
+      vertexShader:`varying vec2 st;void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`varying vec2 st; uniform sampler2D tile; uniform float opacity;
+        void main(){
+          vec3 n=texture2D(tile,st).rgb;
+          float r=length(st-.5)+.27*(n.r-.5)+.15*(n.g-.5);
+          gl_FragColor=vec4(.012,.008,.006,opacity*(1.-smoothstep(.06,.45,r))*(.6+.36*n.b));
+          #include <colorspace_fragment>
+        }`
+    });
+    const mesh=new T.Mesh(plane,material);
+    mesh.rotation.x=-Math.PI/2;mesh.visible=false;
+    scene.add(mesh);marks.push({mesh})
+  }
+  addSmoke();addMark();
   function billow(p,velocity,size,life,heat,dust,soot,delay=0){
-    if(!lobes[cursor]){
-      const u={noiseMap:{value:tile},seed:{value:new T.Vector2()},size:{value:new T.Vector2()}};
-      for(const k of ['age','alpha','heat','dust','soot'])u[k]={value:0};
-      const mesh=new T.Mesh(plane,new T.ShaderMaterial({uniforms:u,vertexShader,fragmentShader,transparent:true,depthWrite:false}));
-      mesh.frustumCulled=false;mesh.visible=false;scene.add(mesh);
-      lobes.push({mesh,u})
-    }
+    if(!lobes[cursor])addSmoke();
     const f=lobes[cursor];cursor=(cursor+1)%cap;
     Object.assign(f,{velocity,size,life,heat,dust,soot,age:-delay});
     f.mesh.position.copy(p);f.mesh.visible=false;
@@ -132,20 +153,7 @@ export function blastEffects(scene,camera,mobile){
   }
   function mark(p,scale){
     if(p.y>1.6)return;
-    if(!marks[nextMark]){
-      const material=new T.ShaderMaterial({
-        uniforms:{tile:{value:tile},opacity:{value:1}},transparent:true,depthWrite:false,
-        vertexShader:`varying vec2 st;void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-        fragmentShader:`varying vec2 st; uniform sampler2D tile; uniform float opacity;
-          void main(){
-            vec3 n=texture2D(tile,st).rgb;
-            float r=length(st-.5)+.27*(n.r-.5)+.15*(n.g-.5);
-            gl_FragColor=vec4(.012,.008,.006,opacity*(1.-smoothstep(.06,.45,r))*(.6+.36*n.b));
-            #include <colorspace_fragment>
-          }`
-      });
-      const mesh=new T.Mesh(plane,material);mesh.rotation.x=-Math.PI/2;scene.add(mesh);marks.push({mesh})
-    }
+    if(!marks[nextMark])addMark();
     const f=marks[nextMark];nextMark=(nextMark+1)%(mobile?4:10);
     f.age=0;f.mesh.visible=true;f.mesh.position.set(p.x,.039,p.z);f.mesh.scale.setScalar(scale*7)
   }

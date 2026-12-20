@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$SkipZip)
 $ErrorActionPreference='Stop'
 $Root=Split-Path $PSScriptRoot -Parent
 $Match=Join-Path $Root 'Match'
@@ -19,6 +19,7 @@ if (!(Test-Path -LiteralPath $License)) {
 & $Binary --test (Get-ChildItem -LiteralPath (Join-Path $Root 'Tests') -Filter '*.test.mjs').FullName
 if ($LASTEXITCODE) { throw 'Tests failed' }
 Copy-Item -LiteralPath (Join-Path $Root 'CREDITS.md') -Destination (Join-Path $Match 'public\credits.txt')
+if ($SkipZip) { return }
 $Zip=Join-Path $Dist 'Breakline-Playtest-Win64.zip'
 tar.exe -a -cf $Zip -C $Root Match CREDITS.md
 if ($LASTEXITCODE) { throw 'Could not build playtest bundle' }

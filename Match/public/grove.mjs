@@ -57,13 +57,13 @@ export function datePalm(bark){
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(tint,3));
   geo.setIndex(idx);geo.computeVertexNormals();
-  const leaf=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x221f0b});
+  const leaf=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,emissive:0x171c0b});
   return [trunk,new T.Mesh(geo,leaf)]
 }
 
 // Bake a front-lit silhouette once, from the exact near tree. A single
 // cutout draw keeps each species on the skyline without thousands of draws.
-export function treeCards(renderer,sources,width,height){
+export function treeCards(renderer,sources,width,height,phase){
   const target=new T.WebGLRenderTarget(256,256,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,samples:4});
   const stage=new T.Scene();
   for(const mesh of sources)stage.add(mesh.clone());
@@ -77,10 +77,32 @@ export function treeCards(renderer,sources,width,height){
   const geo=new T.PlaneGeometry(width,height).translate(0,height/2,0);
   const material=new T.MeshBasicMaterial({map:target.texture,color:0xc2d0c8,alphaTest:.36,side:T.DoubleSide});
   material.onBeforeCompile=s=>{
+    s.uniforms.treeSky=phase;
+    s.vertexShader='varying vec3 treePosition;\n'+s.vertexShader;
+    s.fragmentShader='varying vec3 treePosition;\nuniform float treeSky;\n'+s.fragmentShader;
     // Render-target texels at leaf edges contain premultiplied coverage.
     // Recover the unassociated color before applying the cutout.
     s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-      diffuseColor.rgb/=max(.26,diffuseColor.a);`);
+      diffuseColor.rgb/=max(.26,diffuseColor.a);
+      if(treeSky>.5){
+        // The cutout is baked at noon. Reconstruct a softer night fill
+        // from its luminance. Keep the warmer pavement light low on the
+        // stems and the cool sky at the tops of the leaves.
+        float night=step(1.5,treeSky);
+        float high=smoothstep(.38,.91,vMapUv.y);
+        float value=dot(diffuseColor.rgb,vec3(.27,.63,.10));
+        vec3 dusk=diffuseColor.rgb*vec3(.37,.26,.4)+value*vec3(.11,.052,.096);
+        vec3 sky=mix(vec3(.19,.106,.086),vec3(.066,.102,.143),high);
+        vec3 moon=value*sky+diffuseColor.rgb*vec3(.036,.028,.079);
+        float street=(1.-smoothstep(16.,23.,abs(treePosition.x)))*
+          (1.-smoothstep(64.,84.,abs(treePosition.z+53.)));
+        vec3 accent=mix(vec3(1.,.032,.181),vec3(.014,.51,1.),smoothstep(55.,76.,-treePosition.z));
+        float side=smoothstep(.305,.71,vMapUv.x);
+        vec3 lamps=mix(accent,vec3(1.,.45,.15),side);
+          float rim=smoothstep(.10,.39,abs(vMapUv.x-.5));
+          moon+=street*lamps*(value+.025)*mix(.64,.148+.30*rim,high);
+        diffuseColor.rgb=mix(dusk,moon,night);
+      }`);
     s.vertexShader=s.vertexShader.replace('#include <begin_vertex>',`
       vec3 toEye=cameraPosition-instanceMatrix[3].xyz;
       vec3 across=normalize(vec3(toEye.z,0.,-toEye.x));
@@ -88,6 +110,7 @@ export function treeCards(renderer,sources,width,height){
     `).replace('#include <project_vertex>',`
       vec3 local=across*transformed.x+vec3(0.,transformed.y,0.);
       vec3 cardPosition=instanceMatrix[3].xyz+local*length(instanceMatrix[1].xyz);
+      treePosition=cardPosition;
       vec4 mvPosition=viewMatrix*vec4(cardPosition,1.);
       gl_Position=projectionMatrix*mvPosition;
     `);

@@ -1,15 +1,60 @@
 #include "PortPawn.h"
 #include "PortStatus.h"
+#include "CanvasItem.h"
+#include "GlobalRenderResources.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+
+namespace
+{
+    // Match the browser's height-relative aperture and feather. Draw behind
+    // the reticle and status overlays. Leave the centre entirely untouched.
+    TSharedPtr<FCanvasTriangleItem> BuildScopeMask(float W,float H)
+    {
+        constexpr int32 Sides=192;
+        const FVector2D Centre(W*.5,H*.5);
+        const double Inner=H*.33,Outer=H*.334,Extent=Centre.Size()*1.01;
+        const FLinearColor Rim=FLinearColor::FromSRGBColor(FColor(16,21,34,222));
+        const FLinearColor Clear(Rim.R,Rim.G,Rim.B,0.f);
+        TArray<FCanvasUVTri> Triangles;
+        Triangles.Reserve(4*Sides);
+        auto Triangle=[&](FVector2D A,FVector2D B,FVector2D C,FLinearColor CA,FLinearColor CB,FLinearColor CC){
+            auto& T=Triangles.AddDefaulted_GetRef();
+            T.V0_Pos=A;T.V1_Pos=B;T.V2_Pos=C;
+            T.V0_UV=T.V1_UV=T.V2_UV=FVector2D::ZeroVector;
+            T.V0_Color=CA;T.V1_Color=CB;T.V2_Color=CC;
+        };
+        FVector2D Axis(1.,0.);
+        for(int32 I=1;I<=Sides;++I){
+            const double Angle=2.*UE_DOUBLE_PI*I/Sides;
+            const FVector2D Next=I==Sides?FVector2D(1.,0.):FVector2D(FMath::Cos(Angle),FMath::Sin(Angle));
+            const FVector2D A=Centre+Inner*Axis,B=Centre+Inner*Next;
+            const FVector2D C=Centre+Outer*Axis,D=Centre+Outer*Next;
+            const FVector2D E=Centre+Extent*Axis,F=Centre+Extent*Next;
+            Triangle(A,C,D,Clear,Rim,Rim);
+            Triangle(A,D,B,Clear,Rim,Clear);
+            Triangle(C,E,F,Rim,Rim,Rim);
+            Triangle(C,F,D,Rim,Rim,Rim);
+            Axis=Next;
+        }
+        // The K2 helper uses opaque blending. Honour the tint's alpha
+        // across the whole mask as well as the thin transition band.
+        auto Item=MakeShared<FCanvasTriangleItem>(Triangles,GWhiteTexture);
+        Item->BlendMode=SE_BLEND_Translucent;
+        return Item;
+    }
+}
 
 void APortHUD::DrawHUD()
 {
     Super::DrawHUD();
     APortPawn* PawnView=Cast<APortPawn>(GetOwningPlayerController()->GetPawn());
     if(!PawnView||!Canvas)return;
+#if WITH_EDITOR
+    if(PawnView->ReviewIndex>=0)return;
+#endif
     const float W=Canvas->SizeX,H=Canvas->SizeY,X=W*.5f,Y=H*.5f;
     const FLinearColor Mint(.18f,1,.73f),Gold(1,.57f,.17f),White(1,1,1),Dim(.61f,.72f,.79f),Ink(.006f,.016f,.033f,.86f);
     auto Label=[&](const FString& Line,float L,float T,FLinearColor C,float Size=1.f){
@@ -23,6 +68,14 @@ void APortHUD::DrawHUD()
         return;
     }
     auto& Me=P->Me;
+    if(P->bScopeView){
+        const FIntPoint Size(Canvas->SizeX,Canvas->SizeY);
+        if(!ScopeMask||ScopeSize!=Size){
+            ScopeSize=Size;
+            ScopeMask=BuildScopeMask(W,H);
+        }
+        Canvas->DrawItem(*ScopeMask);
+    }
     const int32 HP=FMath::CeilToInt(Me->GetNumberField(TEXT("hp"))),Down=Me->GetIntegerField(TEXT("down")),Vehicle=Me->GetIntegerField(TEXT("car"));
     if(P->Red>0){
         FLinearColor Red(1,.06f,.02f,P->Red);
@@ -223,7 +276,10 @@ void APortHUD::DrawHUD()
             const double Bloom=.47*FMath::Min(1.,Chain/10.);
             const double Motion=(.44*Move+Bloom)*(1.-Aim*.64)+(Floor?0.:.74)+(Slide?.32:0.);
             const double Cone=Settled?0.:G[6]->AsNumber()*(1.-Aim*(1.-Stable))*(1.+Motion)*(Me->GetBoolField(TEXT("duck"))&&!Slide?.88:1.);
-            const double Pixels=W*.5*FMath::Tan(Cone)/FMath::Tan(FMath::DegreesToRadians(P->Lens*.5));
+            // Lens is horizontal at the reference aspect. Scale its pixel
+            // focal length with height when vertical FOV is maintained.
+            const double ReferenceWidth=P->bVerticalLens?H*FPortAim::Aspect:W;
+            const double Pixels=ReferenceWidth*.5*FMath::Tan(Cone)/FMath::Tan(FMath::DegreesToRadians(P->Lens*.5));
             const float R=FMath::Clamp(float(Pixels),2.f,H*.18f);
             for(int32 I=0;I<4;I++){
                 const float A=I*HALF_PI,C=FMath::Cos(A),S=FMath::Sin(A);
@@ -287,16 +343,19 @@ void APortHUD::DrawHUD()
                 }
             }
             if(Burn)Label(FString::Printf(TEXT("E  EXIT NOW     FIRE   %.1f s"),Burn/60.f),W-295,H-60,Gold,1.1f);
-            else Label(TEXT("SPACE   DRIFT"),W-295,H-60,White);
+            else {
+                Label(TEXT("SPACE   DRIFT"),W-295,H-60,White);
+                Label(TEXT("E   EXIT VEHICLE"),W-169,H-60,Gold);
+            }
         }
-        if(!P->Prompt.IsEmpty()){
-            // The full vehicle name can exceed the width of the old prompt.
+        if(Vehicle<0&&!P->Prompt.IsEmpty()){
+            // Keep interaction hints alongside the equipment stack, clear
+            // of the optic and support hand while firing or reloading.
             float Width=0.f,Height=0.f;
             GetTextSize(P->Prompt,Width,Height,GEngine->GetMediumFont(),1.f);
-            const float Scale=FMath::Min(1.2f,W*.82f/FMath::Max(Width,1.f));
-            const float Half=.5f*Width*Scale;
-            DrawRect(Ink,X-Half-12,Y+94,2*Half+24,40);
-            Label(P->Prompt,X-Half,Y+114-.5f*Height*Scale,Gold,Scale);
+            const float Scale=FMath::Min(1.1f,249.f/FMath::Max(Width,1.f));
+            DrawRect(Ink,W-311,H-204,281,38);
+            Label(P->Prompt,W-295,H-185-.5f*Height*Scale,Gold,Scale);
         }
     }else{
         DrawRect(Ink,0,Y-49,W,98);

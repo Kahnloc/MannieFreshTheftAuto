@@ -92,7 +92,7 @@ export function newBody(source,arms=false,palette=0){
 }
 // Analytic two-link solve with pole controls. Clamping reach prevents popped
 // elbows and knees at full extension, including at extreme camera pitches.
-function chain(bones,i,base,end,pole,axis,upper,lower,foot=false){
+export function chain(bones,i,base,end,pole,axis,upper,lower,foot=false){
   const ray=end.clone().sub(base),length=clamp(ray.length(),Math.abs(upper-lower)+.003,upper+lower-.002);
   ray.normalize();pole.addScaledVector(ray,-pole.dot(ray)).normalize();
   const along=(upper*upper-lower*lower+length*length)/(2*length);

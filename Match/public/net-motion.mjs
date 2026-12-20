@@ -1,14 +1,64 @@
 // Client-side presentation. Never write smoothed positions into simulation
 // objects, the prediction replay, or the authoritative server.
+import {DT,K,fireMode,gear} from './sim.mjs';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const mix=(a,b,f)=>a+(b-a)*f;
 const angle=(a,b,f)=>a+wrap(b-a)*f;
 const sameLife=(a,b)=>a&&b&&a.car===b.car&&a.deaths===b.deaths&&!!a.down===!!b.down&&!!a.tumble===!!b.tumble;
 export const PENDING_LIMIT=36;
+// Each sample owns its position. Mutating a previous car in place also
+// changes the interpolation history, making distant cars move at 20 Hz.
+export function receiveTraffic(vehicles,state){
+  for(const c of state.cars)vehicles[c.id]=c;
+  const u=state.flow;
+  if(!u)return;
+  for(let i=0;i+6<u.length;i+=7){
+    const id=u[i],car=vehicles[id];
+    if(!car)continue;
+    vehicles[id]={...car,x:u[i+1]/100,z:u[i+2]/100,a:u[i+3]/10000,
+      s:u[i+4]/100,braking:u[i+5]/1000,lean:u[i+6]/1000}
+  }
+}
 export function pendingInput(queue,cmd){
   if(queue.length===PENDING_LIMIT)queue.shift();
   queue.push(cmd)
+}
+// A host tick can reuse the last held input. The resulting shorter cooldown
+// can move the next shot into the pending commands. Rebuild silently as usual,
+// then surface only a single new round of an uninterrupted automatic hold.
+export function replayInput(before,p,queue,step){
+  let continuous=sameLife(before,p)&&!p.down&&!p.tumble&&p.car<0&&
+    before.gun===p.gun&&before.fired===p.fired&&p.fired>0&&p.cd>0&&
+    (p.last&K.FIRE)&&(before.last&K.FIRE)&&fireMode(p.gun)==='AUTO';
+  let shot;
+  for(const cmd of queue){
+    if(!(cmd.k&K.FIRE)||(cmd.k&(K.LOAD|K.SWAP|K.USE|K.GRENADE|K.CANCEL)))continuous=false;
+    if(step(p,cmd))shot=cmd
+  }
+  return continuous&&shot&&p.gun===before.gun&&p.fired===before.fired+1&&
+    !p.down&&!p.tumble&&p.car<0&&!p.load?shot:null
+}
+// Anchor consecutive automatic reports to the audio clock. A correction can
+// advance a predicted round by a tick. Allow at most that tick of alignment,
+// without delaying a fresh press, simulation, visual feedback or a late shot.
+export function automaticReports(){
+  let gun=-1,serial=0,due=0;
+  return {
+    reset(){gun=-1},
+    delay(event,now){
+      if(fireMode(event.gun)!=='AUTO'){gun=-1;return 0}
+      const consecutive=gun===event.gun&&serial+1===event.serial;
+      const wait=consecutive?clamp(due-now,0,DT):0;
+      gun=event.gun;serial=event.serial;
+      // One late callback must not postpone every later sound in the burst.
+      // Keep the original beat through ordinary jitter. Re-anchor after a
+      // larger discontinuity so there is never a backlog of queued sounds.
+      const beat=consecutive&&Math.abs(due-now)<=DT?due:now+wait;
+      due=beat+gear[gun][3]*DT;
+      return wait
+    }
+  }
 }
 function between(a,b,live,f){
   if(!sameLife(a,b)||!sameLife(b,live)||a.car>=0||live.down||
@@ -97,7 +147,7 @@ export class MotionBuffer{
         continue
       }
       if(!l||!r||l===r||c.down||r.down||l.down||c.driver!==r.driver||l.driver!==r.driver||
-         Math.abs(c.x-me.x)>205||Math.abs(c.z-me.z)>205||
+         Math.abs(c.x-me.x)>555||Math.abs(c.z-me.z)>555||
          (l.x-r.x)**2+(l.z-r.z)**2>25)continue;
       const view=vehicles[id]={...c,x:mix(l.x,r.x,f),z:mix(l.z,r.z,f),a:angle(l.a,r.a,f),lean:mix(l.lean,r.lean,f)};
       if(c.tip)view.tip=mix(l.tip||0,r.tip||0,f);

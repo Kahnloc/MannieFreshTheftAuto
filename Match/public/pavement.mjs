@@ -66,8 +66,13 @@ export function roadWear(){
   return tex
 }
 
-export const roadHeader=`
-  uniform sampler2D wearMap;
+// Shared shader fragments. Unreal reads the same lane geometry and wear
+// expressions as WebGL. Positive wrapping keeps road markings aligned on
+// the negative side of both axes.
+export const roadFilter=`
+  float cycleM(float positionM,float periodM){
+    return fract(positionM/periodM)*periodM;
+  }
   // A box filter keeps subpixel markings from sparkling on the horizon.
   float band(float distanceToLine,float radius,float footprint){
     float w=max(.002,footprint);
@@ -79,26 +84,19 @@ export const roadHeader=`
   }
 `;
 
-const asphalt=`
-  // Local axes point across the current road and towards its approach.
-  // The same crossing, stop bars and arrows work on all four arms.
-  vec2 world=wp.xz;
-  vec2 block=mod(world+62.5,125.)-62.5;
+export const roadAxes=`
+  vec2 block=fract((world+62.5)/125.)*125.-62.5;
   bool north=abs(block.x)<abs(block.y);
-  vec2 local=north?block:vec2(block.y,-block.x);
+  vec2 roadAxes=north?block:vec2(block.y,-block.x);
   vec2 pix=fwidth(world);
   vec2 aa=north?pix:pix.yx;
-  float side=abs(local.x),along=abs(local.y);
+  float side=abs(roadAxes.x),along=abs(roadAxes.y);
   float lane=side-(side<4.9?2.65:7.27);
-  float approaching=step(0.,local.x*local.y);
+  float approaching=step(0.,roadAxes.x*roadAxes.y);
   float nearField=1.-smoothstep(.035,.27,max(aa.x,aa.y));
-  vec3 aggregate=texture2D(asphaltMap,world*.285).rgb;
-  float grit=texture2D(asphaltMap,world.yx*.71).g;
-  float tar=texture2D(patchMap,world*.067).g;
-  float fines=texture2D(patchMap,world.yx*.41).g;
-  float weather=texture2D(concreteMap,world*.032).g;
-  vec2 fracture=(vec2(fines,tar)-.124)*.128;
-  vec3 wear=texture2D(wearMap,(world+vec2(13.,6.)+fracture)/32.).rgb;
+`;
+
+export const streetSurface=`
   wear*=smoothstep(.082,.223,weather);
   float pores=clamp(4.5*grit+1.7*fines,.28,.97);
   vec3 base=aggregate*vec3(.85,1.11,1.5);
@@ -109,7 +107,7 @@ const asphalt=`
   // leave a second arc, with heavier rubber just before the stop line.
   float straight=wheelPath(lane);
   float through=wheelPath(along-(along<4.9?2.65:7.27));
-  float corner=wheelPath(length(abs(block)-vec2(10.6))-7.95);
+  float corner=wheelPath(length(abs(block)-10.6)-7.95);
   float junction=1.-smoothstep(9.6,11.4,along);
   float traffic=max(straight,junction*max(through,corner));
   float brake=approaching*(1.-smoothstep(1.3,7.7,abs(along-16.6)));
@@ -121,10 +119,13 @@ const asphalt=`
   // Road paint shares the asphalt's normal map and depth. It chips in
   // the wheel tracks, and cracks remain visible through every stripe.
   float nick=clamp((pores-.59)*.068,-.022,.021);
-  float zebra=band(along-11.8,1.55+nick,aa.y)*band(mod(side+.715,1.43)-.715,.325+nick,aa.x)*step(side,9.26);
+  float zebraBars=band(cycleM(side+.715,1.43)-.715,.325+nick,aa.x);
+  float zebra=band(along-11.8,1.55+nick,aa.y)*mix(zebraBars,.65/1.43,smoothstep(.62,1.43,aa.x))*step(side,9.26);
   float white=band(side-9.94,.085+nick,aa.x)*step(13.05,along);
-  float alongBlock=mod(north?world.y:world.x,125.);
-  float dash=band(alongBlock-62.5,47.5,aa.y)*band(mod(alongBlock-14.,10.)-5.,2.,aa.y);
+  float alongBlock=cycleM(north?world.y:world.x,125.);
+  // Integrate full dash cycles as the road recedes into the distance.
+  float dashCore=band(cycleM(alongBlock-12.,10.)-5.,2.,aa.y);
+  float dash=band(alongBlock-62.5,47.5,aa.y)*mix(dashCore,.4,smoothstep(3.,10.,aa.y));
   white=max(white,dash*band(side-4.9,.063+nick,aa.x));
   float stopBar=approaching*band(along-14.08,.152+nick,aa.y)*band(side-4.95,4.68,aa.x);
   float stem=band(lane,.142+nick,aa.x)*band(along-24.73,1.49,aa.y);
@@ -145,19 +146,37 @@ const asphalt=`
   vec3 tint=mix(vec3(.69,.67,.582),vec3(.89,.423,.037),step(white,yellow));
   base=mix(base,tint*(.32+.84*pores),paint);
   base*=max(.17,1.-.69*wear.r-.43*oil);
-  float stud=band(side,.054,aa.x)*band(mod(alongBlock,5.)-2.5,.062,aa.y)*step(14.,along);
+  float stud=band(side,.054,aa.x)*band(cycleM(alongBlock,5.)-2.5,.062,aa.y)*step(14.,along);
   base=mix(base,vec3(1.,.512,.032)*(.56+1.66*pores),stud);
 
   // Cast concrete gutters and recessed slotted storm drains.
   float gutter=smoothstep(10.05,10.1,side);
-  float joint=band(mod(along,2.6)-1.3,.009,aa.y);
+  float joint=band(cycleM(along,2.6)-1.3,.009,aa.y);
   vec3 cement=vec3(.204,.184,.151)*(.32+pores+.65*tar)*(1.-.56*joint);
-  float grate=band(side-10.285,.18,aa.x)*band(mod(along-2.,32.)-16.,.53,aa.y);
-  float slots=band(mod(along,.081)-.0405,.026,aa.y)*band(side-10.285,.147,aa.x);
+  float grate=band(side-10.285,.18,aa.x)*band(cycleM(along-2.,32.)-16.,.53,aa.y);
+  float slots=band(cycleM(along,.081)-.0405,.026,aa.y)*band(side-10.285,.147,aa.x);
   cement=mix(cement,vec3(.083,.075,.066)*(.76+fines)*(1.-.96*slots),grate);
   float puddle=smoothstep(9.19,10.2,side)*smoothstep(.062,.24,tar+.03*pores)*(1.-grate);
   base=mix(base,cement,gutter);
   base*=mix(.42,1.,smoothstep(0.,.81,10.55-side))*(1.-.37*puddle);
+`;
+
+export const roadHeader=`
+  uniform sampler2D wearMap;
+  ${roadFilter}
+`;
+
+const asphalt=`
+  vec2 world=wp.xz;
+  ${roadAxes}
+  vec3 aggregate=texture2D(asphaltMap,world*.285).rgb;
+  float grit=texture2D(asphaltMap,world.yx*.71).g;
+  float tar=texture2D(patchMap,world*.067).g;
+  float fines=texture2D(patchMap,world.yx*.41).g;
+  float weather=texture2D(concreteMap,world*.032).g;
+  vec2 fracture=(vec2(fines,tar)-.124)*.128;
+  vec3 wear=texture2D(wearMap,(world+vec2(13.,6.)+fracture)/32.).rgb;
+  ${streetSurface}
   diffuseColor.rgb=base;
 `;
 

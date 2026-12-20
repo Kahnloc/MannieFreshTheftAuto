@@ -91,7 +91,7 @@ body:not(.touch) .touchGuide{display:none}
 #touchTop{display:flex;position:absolute;right:var(--rt);top:var(--tp);gap:5px}
 #touchTop button{width:clamp(38px,9dvh,44px);height:clamp(38px,9dvh,44px);border-radius:9px}
 #touchPad .actions button{position:absolute}
-#touchPad .actions .primary{width:calc(1.43*var(--key));height:calc(1.43*var(--key));border:2px solid #f7fcffdf;background:#12283d85}
+#touchPad .primary{width:calc(1.43*var(--key));height:calc(1.43*var(--key));border:2px solid #f7fcffdf;background:#12283d85}
 #touchPad .primary svg{width:67%;height:67%}
 #touchPad [data-key=fire],#touchPad [data-key=gas]{right:calc(var(--rt) + 1.1*var(--key));bottom:calc(var(--bt) + 1.04*var(--key))}
 #touchPad [data-key=aim],#touchPad [data-key=brake]{right:calc(var(--rt) + 2.63*var(--key));bottom:calc(var(--bt) + 1.1*var(--key))}
@@ -109,7 +109,7 @@ body:not(.touch) .touchGuide{display:none}
 #stick i{width:40%;height:40%;border:2px solid #fffc;background:#dce6f489;border-radius:50%}
 #stick.sprint,#stick.sprint i{border-color:var(--pop)}
 #stick.sprint:before{content:'SPRINT';position:absolute;bottom:110%;color:var(--pop);font:800 10px Arial;letter-spacing:1px;text-shadow:0 2px 4px #081424}
-.dragHint{position:absolute;top:45%;font:800 10px Arial;letter-spacing:1.4px;background:#0718279c;padding:7px 10px;border-radius:4px;animation:hintFade 6s both}
+.dragHint{position:absolute;top:34%;font:800 10px Arial;letter-spacing:1.4px;background:#0718279c;padding:7px 10px;border-radius:4px;animation:hintFade 6s both}
 .moveHint{left:15%}.lookHint{right:15%}
 #touchPad[data-learned] .dragHint{display:none}
 @keyframes hintFade{0%,65%{opacity:1}100%{opacity:0}}
@@ -127,7 +127,9 @@ body:not(.touch) .touchGuide{display:none}
 .touch #reserve{font-size:9px;margin-top:2px}
 .touch #rank{top:calc(var(--tp) + 42px);left:calc(var(--lt) + var(--radar) + 6px);right:auto;font-size:9px;padding:4px 6px;letter-spacing:.25px}
 .touch #feed{top:calc(var(--tp) + 50px);right:var(--rt);font-size:10px;line-height:1.4;max-height:3em;overflow:hidden}
-.touch #prompt{font-size:11px;padding:5px 8px;top:63%;max-width:36vw}
+/* Reserve the whole bearing radius and its soft edge as the prompt moves. */
+.touch #prompt{font-size:11px;padding:5px 8px;top:calc(50% + min(14vh,112.5px) + 19px);max-width:36vw}
+.touch #bearing{z-index:1}
 .touch #toast{top:32%;font-size:15px;max-width:48vw}
 .touch #electric{left:var(--lt);bottom:auto;top:calc(var(--radar) + var(--tp) + 3px);font-size:9px}
 .touch #electric span:after{display:none}
@@ -140,7 +142,7 @@ body:not(.touch) .touchGuide{display:none}
   .touch #loadout{bottom:auto;top:calc(var(--tp) + 66px);left:var(--lt);transform:none;text-align:left}
   .touch #loadout #readout>div:last-child{margin:0}
   .touch #electric{top:calc(var(--tp) + 140px)}
-  .touch #prompt{top:56%;max-width:50vw}
+  .touch #prompt{max-width:50vw}
   .touch #score.columns{display:block;width:92vw}
   .touch #rank{font-size:8px}
   .touch #feed{font-size:9px}

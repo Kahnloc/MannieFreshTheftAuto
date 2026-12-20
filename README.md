@@ -1,6 +1,6 @@
 # Breakline — Port Sol
 
-An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client project. The two clients use the same server. The browser client has been tested locally on Windows. The native project requires the Windows C++ toolchain in addition to Unreal Editor. The playtest archive uses the browser client.
+An original free-for-all prototype with an authoritative 60 Hz match server, a playable Three.js browser client and a native Unreal Engine 5.6 C++ client. The two clients use the same server. Both clients have joined local matches on Windows. The browser playtest ZIP and the Unreal Windows ZIP have separate launchers. Building the native client from source requires the Windows C++ toolchain and Unreal Editor. Playing the packaged client requires neither.
 
 ## Playtest 19
 
@@ -44,7 +44,7 @@ From the main crossing, look for the three illuminated entrances. The minimap sh
 
 Each ground floor has four wide entrances, eight vaultable window bays and a pickup. Bots can enter from the street, switch to a window when a door is blocked, break line of sight behind furniture and return to street patrols. Window sills stop low shots. The upper floors and other storefronts remain scenery.
 
-The browser adds new stone, plaster, wood and tile surfaces, planted balconies, fire escapes, more detailed street fronts and lit venue signs. Stationary light spill and contact shade complement dynamic shadows and a local light on moving actors. The portable build includes smaller mobile texture sets. The Unreal export shares the revised collision and simplified shell geometry. Detailed interior art and lighting are currently browser features.
+The browser adds new stone, plaster, wood and tile surfaces, planted balconies, fire escapes, more detailed street fronts and lit venue signs. Stationary light spill and contact shade complement dynamic shadows and a local light on moving actors. The portable build includes smaller mobile texture sets. Both clients now share the interior layouts and furnishings, detailed facade geometry and the tree placements through the native city exports. Materials, lighting and effects vary by client.
 
 ### Previous combat and networking changes
 
@@ -59,7 +59,7 @@ The browser adds new stone, plaster, wood and tile surfaces, planted balconies, 
 - All eleven equipment slots use individually textured 3D models with smaller mobile versions. First person, other players and street pickups share the same art. The in-world LCD has been removed. The HUD shows your remaining rounds. View the [asset credits](CREDITS.md) for each slot.
 - The browser uses dedicated first-person poses on all eleven models. Each close-up has its own wrist angles, glove fit, sleeve framing and reload motion. Press **V** to switch to the full-body view.
 - Walk through a gold **+2 FRAGS** pickup to restore up to two grenades, capped at three. Full players leave it for someone else. Gold plus signs on the minimap mark available pickups. Each of the 208 shared sites returns ten seconds after collection. Look near the crosswalk to the right of the starting position at Sol Plaza.
-- Click the portrait by your callsign to choose Cruz, Jade, Miles, Rae, Stone or Noa. The browser remembers the choice and the room sees it after every respawn. All six use the same movement and 250 HP. The new models and wardrobe are in the browser client. The uncompiled native project retains the earlier character meshes.
+- Click the portrait by your callsign to choose Cruz, Jade, Miles, Rae, Stone or Noa. The browser remembers the choice and the room sees it after every respawn. All six use the same movement and 250 HP. In the Unreal launcher, use **Player outfit** to select the same on-foot characters. Press **V** on desktop or tap the camera button on touch to switch views.
 
 ### Vehicle impacts and explosions
 
@@ -69,7 +69,7 @@ The browser adds new stone, plaster, wood and tile surfaces, planted balconies, 
 - Parked and occupied vehicles can slide, turn and push one another through a pileup. A corner hit can spin a car. Traffic brakes and tries to return to its lane. The previous damage cap still applies.
 - Bins, parking meters, hydrants and streetlights break away from their mounts. The server records 3,072 of these objects and sends each change to the room. After 28 seconds an object can return once the original spot is clear. Fallen props are visual debris. Buildings, large trees and fixed scenery stay in place.
 - Explosions can shove vehicles and street furniture. The browser renders animated fire, drifting smoke, sparks, flying chips, dust and fading pavement marks. Vehicle wrecks have taller and longer-lived plumes. Mobile uses a smaller effects pool.
-- The new Port Sol 03 skin, effects and falling street furniture are browser features. The native project's shared city data and trajectory guide have been updated. The native client has not been compiled or verified in Unreal for this release.
+- The new Port Sol 03 skin, effects and falling street furniture are browser features. The native project's shared city data and trajectory guide have been updated. Check the evidence log for the native features tested in each build.
 
 ### Grenade reference and measurements
 
@@ -233,7 +233,19 @@ Run `node --test Tests/posed-combat.test.mjs Tests/net-motion.test.mjs` for the 
 
 To play, extract `Dist\Breakline-Unreal-Win64.zip` and open `Windows\Play.cmd`. Press Enter at each prompt for a private six-bot practice match with Springboard. For a LAN match choose 2 or 3, then send the printed friend link privately. A friend can use 4 to join in Unreal, or open the same address in Chrome. Keep the host game running. Exiting that game stops its server. Only host on a trusted local network or private VPN.
 
-The native project includes the Win64 game target, editor target, native pawn, render components, effects, HUD, game mode and baked city data. It loads the engine Entry map and creates the environment at runtime. The editor viewport is blank until play. The game server simulates damage, traffic, movement and collisions. The Unreal client draws server state with local camera input and smoothed position. The browser also predicts movement and equipment state, animates full character rigs, projects the shoulder reticle, and provides graphics settings. The native client uses a separate material implementation, sampled poses and a simpler effects pass. Browser and native visuals differ. Native visuals and controls have not been verified. Both clients use the same match process. The launcher starts it for practice and hosting.
+The native project includes the Win64 game target, editor target, native pawn, render components, effects, HUD, game mode and baked city data. It loads the engine Entry map and creates the environment at runtime. The editor viewport is blank until play. The game server simulates damage, traffic, movement and collisions. The Unreal client draws server state with local camera input and smoothed position. The browser also predicts movement and equipment state, animates full character rigs, projects the shoulder reticle, and provides graphics settings. The native client uses a separate material implementation, sampled poses and a simpler effects pass. Browser and native visuals differ. The Windows UE 5.6.1 editor game has run local matches with scripted movement and captured fixed views and gameplay. Packaged Windows tests join local matches and capture HUD walks. Manual play and physical phone testing are still needed. Both clients use the same match process. The launcher starts it for practice and hosting.
+
+On foot, the third-person camera looks over the shoulder and pulls back with speed. The Unreal command-line options `-ThirdPerson` and `-LookId=0` start in this view as Cruz. The other indices are 1 for Jade, 2 for Miles, 3 for Rae, 4 for Stone and 5 for Noa. Leave out the outfit option for automatic selection.
+
+After editing the playable models or poses, run `node Tools/bake-sleeves.mjs` and `node Tools/bake-looks.mjs` to regenerate `Content/City/Sleeves.bin` and `Content/City/Looks.bin`. Both commands accept `--verify` to check the existing data without writing. Run `node --test Tests/sleeves.test.mjs Tests/looks.test.mjs` to check the camera, mesh coordinates and animation samples. Rebuild the promenade data below if the underlying character art changes.
+
+Use **L** in Unreal to cycle daylight, sunset and wet night. The launch arguments `-PortSky=dusk` and `-PortSky=night` select the initial sky. Use **Lighting** in the browser settings. Daylight is the default. The review cameras exercise all three presets.
+
+The [photorealism evidence log](VisualReview/Progress.md) lists the remaining visual differences, platform coverage, bake steps and commands for reproducing captures. The original images, hashes, playable captures and offline comparison viewer stay private on the review machine.
+
+The wooded point on the western breakwater lies beyond the match boundary. Both renderers use the shore and pavilion from `Match/public/headland.mjs`. After editing this scenery, run `node Tools/bake-district.cjs --shore` for the trees, then `node Tools/bake-venues.cjs` for the shared sand and pavilion meshes. Regenerate Unreal materials after changes to the water or sand shaders. The **Beach point** and **Pavilion** buttons in the private viewer open the two shoreline angles. **Coast flight** shows a staged camera route for inspecting water and foliage in motion.
+
+Both clients show groups of guests outside the Tideline Hotel. These animated bystanders are scenery, with no collision or match state. To rebuild their movement tracks, textures and distance meshes after editing the six outfits or `promenade.mjs`, run `node Tools/bake-promenade.cjs` with Sharp and meshoptimizer 1.3.0 installed. Rebuild the window displays with `node Tools/bake-venues.cjs` and `@napi-rs/canvas`. The Unreal build also regenerates the materials. Run `node --test Tests/promenade.test.mjs` to check the guest paths, foot contact, display clearance and animation files.
 
 1. To rebuild, use Unreal Engine 5.6 with the C++ headers, Visual Studio 2022 Build Tools with MSVC v143 and the Windows SDK. See [Epic's toolchain guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine).
 2. From PowerShell at the project root, run the following with the actual engine directory. The build uses the editor's Python plugin to create materials from the supplied textures before cooking. This step writes generated assets under Content/PortSolGenerated. No separate Python installation is required for the packaged client. The packaging script builds the editor and game with [Epic's automation tool](https://dev.epicgames.com/documentation/en-us/unreal-engine/build-operations-cooking-packaging-deploying-and-running-projects-in-unreal-engine).
@@ -241,6 +253,8 @@ The native project includes the Win64 game target, editor target, native pawn, r
 ```powershell
 .\Tools\Package.ps1 -Engine 'C:\Program Files\Epic Games\UE_5.6'
 ```
+
+For a numbered local build, add `-Checkpoint 039` with an unused number. This writes `Dist\Unreal-039\Windows` and `Dist\Breakline-Unreal-039-Win64.zip`, preserves the browser playtest ZIP and rejects existing Windows build numbers. Test it using the [capture procedure](VisualReview/Progress.md#reproduce-and-retain).
 
 3. After packaging, share `Dist\Breakline-Unreal-Win64.zip`. `Windows\Play.cmd` starts the launcher. To connect manually to an existing browser or Unreal host, substitute the address and room code from the invitation.
 

@@ -4,9 +4,11 @@ import {readFileSync} from 'node:fs';
 import * as T from '../Match/public/lib/three.js';
 import {GLTFLoader} from '../Match/public/lib/GLTFLoader.js';
 import {newBody,pose,poseHands,rest} from '../Match/public/actors.mjs';
-import {blaster} from '../Match/public/objects.mjs';
+import {blaster,breakerRim} from '../Match/public/objects.mjs';
 import {cameraSleeves} from '../Match/public/cast.mjs';
-import {frameView} from '../Match/public/view-rig.mjs';
+import {frameView,braceBreaker} from '../Match/public/view-rig.mjs';
+import {exchange} from '../Match/public/prop-motion.mjs';
+import {magazinePose,carryMagazine,separateMagazine} from '../Match/public/carbine.mjs';
 import {feel} from '../Match/public/handling.mjs';
 import {gear,castNames} from '../Match/public/sim.mjs';
 
@@ -143,17 +145,130 @@ for(const prefix of ['','mobile/'])test('both gloves touch every '+(prefix?'mobi
   }
 });
 
+for(const prefix of ['','mobile/'])test('Tempest magazine stays in the support palm across all '+(prefix?'mobile':'desktop')+' sleeves',async()=>{
+  const template=blaster(1,await model(prefix+'kit1')),view=template.clone();
+  const whole=template.children[0].children[0].geometry;
+  const magazine=separateMagazine(view);
+  assert(magazine);
+  const fixed=view.children[0].children[0].geometry.index.array;
+  const loose=magazine.children[0].children[0].geometry.index.array;
+  assert.equal(loose.length,prefix?1698:2760);
+  const first=whole.index.array.indexOf(loose[0]);
+  assert.deepEqual([...fixed.subarray(0,first),...loose,...fixed.subarray(first)],[...whole.index.array]);
+  assert.equal(template.children.length,1);
+  assert.equal(separateMagazine(view),null);
+  for(const i of castNames.keys()){
+    const body=character(cameraSleeves((await model(prefix+'cast'+i)).children[0].geometry));
+    const pos=body.geometry.attributes.position,point=new T.Vector3();
+    let grip;
+    for(const t of [.22,.305,.41,.49,.6,.688,.745]){
+      const pose=magazinePose(t);
+      poseHands(body,pose.reach,false,1);carryMagazine(body,magazine,pose);
+      body.updateMatrixWorld(true);
+      const fixedHand=body.skeleton.bones[4].matrixWorld;
+      if(grip)compare(fixedHand,grip,'firing hand drifted');else grip=fixedHand.clone();
+      const tree=triangles(magazine);
+      let hits=0,total=0;
+      for(let j=0;j<pos.count;j++){
+        if(pos.getX(j)<.763)continue;
+        body.getVertexPosition(j,point).applyMatrix4(body.matrixWorld);
+        total++;if(touches(tree,point))hits++
+      }
+      assert(hits/total>.04,castNames[i]+' missed magazine at '+t+' ('+hits+'/'+total+')')
+    }
+  }
+});
+
+for(const prefix of ['','mobile/'])test('Breaker rim and front sight clear the reticle throughout aimed recoil on '+(prefix?'mobile':'desktop'),async()=>{
+  const frame=new T.Group(),gun=blaster(3,await model(prefix+'kit3'));
+  frame.add(gun);frame.updateMatrixWorld(true);
+  const mesh=gun.children[0].children[0],position=mesh.geometry.attributes.position;
+  const point=new T.Vector3(),rim=new T.Box3();
+  for(let j=0;j<position.count;j++){
+    point.fromBufferAttribute(position,j).applyMatrix4(mesh.matrixWorld);
+    if(point.y>-.012&&point.z<-.69115)rim.expandByPoint(point)
+  }
+  assert(!rim.isEmpty()&&rim.getCenter(point).distanceTo(new T.Vector3(...breakerRim))<.0002);
+  for(const aspect of [.51,.72,1.06,16/9])for(const ads of [.75,.9,1])for(let i=0;i<=8;i++){
+    const slope=Math.tan((74-ads*14)*Math.min(1.36,Math.max(1,1.05/aspect))*Math.PI/360);
+    frameView(frame,3,{ads,kick:i/8,nod:.0264*(1-ads),aspect});frame.updateMatrixWorld(true);
+    for(let j=0;j<position.count;j++){
+      point.fromBufferAttribute(position,j).applyMatrix4(mesh.matrixWorld);
+      if(point.z<-.033)assert(point.y<.03*point.z*slope,'sight obscures target at '+[aspect,ads,i,j])
+    }
+  }
+});
+
+test('raised Breaker keeps the elbow under the pump across stride, turn and reverse',()=>{
+  const frame=new T.Group(),body=character(),bones=body.skeleton.bones;
+  frame.add(body);
+  const aspect=16/9,slope=Math.tan(77.2*Math.PI/360);
+  const x=p=>.5-p.x/(2*aspect*slope*p.z);
+  for(const turn of [-.049,0,.049])for(let i=0;i<96;i++){
+    const bob=i*Math.PI/48,stride=Math.sin(bob),nod=Math.sin(2*bob)*.0264;
+    frameView(frame,3,{carry:{lift:1,turn},sprint:1,bob,nod,aspect});
+    poseHands(body,0,false,3);
+    braceBreaker(body,frame,1,aspect);
+    frame.updateMatrixWorld(true);
+    const wrist=bones[10].getWorldPosition(new T.Vector3()),elbow=bones[9].getWorldPosition(new T.Vector3());
+    assert(Math.abs(frame.position.z+.329+.006*stride)<1e-6);
+    assert(Math.abs(frame.position.x-.322-.012*stride)<1e-6);
+    assert(x(elbow)>.62&&x(elbow)<x(wrist)&&x(wrist)<.73);
+    assert(elbow.y<0&&wrist.y>0&&elbow.z<-.30);
+    assert(Math.abs(elbow.distanceTo(wrist)-rest[9].distanceTo(rest[10]))<1e-6)
+  }
+});
+
+for(const prefix of ['','mobile/'])test('Breaker keeps wrists fixed, sleeve cuts hidden and sightline open on '+(prefix?'mobile':'desktop'),async()=>{
+  const frame=new T.Group(),gun=blaster(3,await model(prefix+'kit3'));
+  frame.add(gun);
+  const mesh=gun.children[0].children[0],point=new T.Vector3();
+  for(const look of castNames.keys()){
+    const body=character(cameraSleeves((await model(prefix+'cast'+look)).children[0].geometry));
+    frame.add(body);
+    const pos=body.geometry.attributes.position,bones=body.skeleton.bones;
+    const lengths=()=>[3,4,9,10].map(j=>bones[j].position.distanceTo(bones[j-1].position));
+    for(const aspect of [.51,.72,1.06,1.25,1.44,1.6,16/9,2.16])for(let i=0;i<=10;i++)for(const turn of [-.049,.049]){
+      const slope=Math.tan(77.2*Math.min(1.36,Math.max(1,1.05/aspect))*Math.PI/360);
+      const lift=i/10,bob=i+turn*30,nod=Math.sin(2*bob)*.0264;
+      frameView(frame,3,{carry:{lift,turn},sprint:1,bob,nod,aspect});
+      poseHands(body,0,false,3);
+      const start=lengths();
+      const hands=[4,10].map(k=>{bones[k].updateMatrix();return bones[k].matrix.clone()});
+      braceBreaker(body,frame,lift,aspect);
+      frame.updateMatrixWorld(true);
+      for(const [n,k] of [4,10].entries())compare(bones[k].matrix,hands[n],'wrist lost contact');
+      lengths().forEach((L,k)=>assert(Math.abs(L-start[k])<1e-6));
+      for(let j=0;j<pos.count;j+=4){
+        body.getVertexPosition(j,point).applyMatrix4(body.matrixWorld);
+        if(point.z>-.033)continue;
+        const x=point.x/(-point.z*slope),y=point.y/(-point.z*slope);
+        assert(x*x+y*y>.015**2,'forearm covers reticle');
+        if(Math.abs(pos.getX(j))<.19)assert(Math.max(Math.abs(x/aspect),Math.abs(y))>1,'visible sleeve edge')
+      }
+      const vertices=mesh.geometry.attributes.position;
+      for(let j=0;j<vertices.count;j+=19){
+        point.fromBufferAttribute(vertices,j).applyMatrix4(mesh.matrixWorld);
+        if(point.z<-.033)assert(Math.hypot(point.x,point.y)>-.015*point.z*slope,'barrel covers reticle')
+      }
+    }
+    frame.remove(body)
+  }
+});
+
 test('the arm cut stays out of frame and the gloves clear the reticle',async()=>{
   const geo=(await model('cast0')).children[0].geometry;
   const body=character(cameraSleeves(geo)),frame=new T.Group(),p=new T.Vector3();
   const position=body.geometry.attributes.position;
   frame.add(body);
   for(const [slot,[name]] of gear.entries()){
-    for(const [ads,tilt,sprint,kick] of [[0,0,0,0],[1,0,0,0],[.5,0,0,0],[0,.5,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1],[1,0,0,1]]){
+    const stages=Array.from({length:11},(_,i)=>[0,Math.sin(i*Math.PI/10),0,0,exchange({gun:slot,load:100-10*i,loadSpan:100})]);
+    for(const [ads,tilt,sprint,kick,clip] of [[0,0,0,0],[1,0,0,0],[.5,0,0,0],[0,.5,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1],[1,0,0,1],...stages]){
       if(ads===1&&slot===8)continue; // Dedicated scope overlay.
       for(const aspect of [16/9,.51,1.06]){
-        poseHands(body,tilt,false,slot,ads);
-        frameView(frame,slot,{ads,tilt,sprint,kick,aspect});
+        poseHands(body,clip?.hand??tilt,false,slot,ads);
+        frameView(frame,slot,{ads,tilt,sprint,kick,aspect,clip});
+        if(slot===1&&clip&&tilt>.99)assert(frame.rotation.x>.35,'carbine must lift during the exchange');
         frame.updateMatrixWorld(true);
         const fov=(74+8*sprint-ads*feel(slot).zoom)*Math.min(1.36,Math.max(1,1.05/aspect));
         const slope=Math.tan(fov*Math.PI/360);

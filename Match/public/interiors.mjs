@@ -1,11 +1,21 @@
 import * as T from './lib/three.js';
 import {rng,clamp} from './city.mjs';
 import {workshop} from './venue-surfaces.mjs';
+import {dining} from './dining.mjs';
+import {businessFloors,cornerLounge,lobbyWindows,lobbyLantern,galleryFront} from './tideline.mjs';
 
 const brass='dba35f',iron='263139',milk='fff1d5',ink='16212b';
-function build(scene,v,maps,mobile,exhibits){
+export function buildVenue(scene,v,maps,mobile,exhibits={}){
   const {id,x:X,z:Z,w:W,d:D}=v,hotel=id==='hotel',rio=id==='rio';
-  const {box:B,poster,add,finish}=workshop(scene,v,maps,mobile),rand=rng(159);
+  const kit=workshop(scene,v,maps,mobile),{box:B,poster,add,finish}=kit,rand=rng(159);
+  const furnished=rio?dining(v,kit,mobile):null;
+  if(hotel){
+    businessFloors(v,kit,mobile,maps.guests);
+    lobbyLantern(v,kit,mobile);
+    cornerLounge(v,kit,mobile,maps.guests);
+    galleryFront(kit,mobile,maps.guests);
+    lobbyWindows(v,kit,mobile)
+  }
   const finishMetal=hotel?brass:rio?'ba778f':'a5adae',wall=hotel?'marble':'plaster';
   const base=rio?'9c7e94':hotel?'fffbeb':'ffffff',trim=rio?'49293e':hotel?'395555':'c4d1ce';
   const light=hotel?'ffce85':rio?'ff4676':'ddfeff',accent=rio?'7071ff':hotel?'ffe7b2':'63edeb';
@@ -21,8 +31,8 @@ function build(scene,v,maps,mobile,exhibits){
     }
   }
   // Floor patterns, a suspended ceiling and a set of fixtures in every room.
-  B(rio?'timber':hotel?'marble':'terrazzo',rio?'c6a5bc':hotel?'e0e1dc':'e7edfa',X,.063,Z,W,.022,D);
-  B('plaster',rio?'625677':'f9f5e7',X,4.361,Z,W,.074,D);
+  B(rio?'timber':hotel?'marble':'terrazzo',rio?'ab8c6a':hotel?'e0e1dc':'e7edfa',X,.063,Z,W,.022,D);
+  B('plaster',rio?'dfcb9d':'f9f5e7',X,4.361,Z,W,.074,D);
   for(let i=-3;i<=3;i++){
     B('metal',trim,X+i*4.9,4.303,Z,.04,.043,D);
     B('metal',trim,X,4.302,Z+i*4.6,W,.04,.043);
@@ -50,6 +60,9 @@ function build(scene,v,maps,mobile,exhibits){
         B('metal',iron,x,4.11,z,7.35,.22,5.48);
         for(let i=-2;i<=2;i++)B('lamp',milk,x+i*1.43,3.98,z,1.31,.06,5.21)
       }
+    }else if(rio&&u){
+      B('metal','73573b',x,4.24,z,.116,.12,3.28);
+      B('lamp',milk,x,4.168,z,.058,.021,3.07)
     }else if(hotel||rio){
       round('metal',iron,x,4.27,z,1.33,.09);
       const c=rio&&u*a<=0?accent:light;
@@ -71,6 +84,7 @@ function build(scene,v,maps,mobile,exhibits){
     }
   }
   for(const door of v.doors){
+    if(door.diner)continue;
     const {strip,sign}=face(door);
     strip('metal',ink,0,3.29,.86,9.24,.175,2.04);
     strip('metal',finishMetal,0,3.37,1.89,9.32,.16,.09);
@@ -91,6 +105,12 @@ function build(scene,v,maps,mobile,exhibits){
       strip('metal',ink,s*3.57,1.72,.1,.22,1.58,.21);
       strip('lamp',light,s*3.57,1.72,.22,.116,1.32,.071);
       for(let i=0;i<7;i++)strip('timber',hotel?'e5b484':rio?'773d4f':'ceb998',s*(2.87+i*.196),1.69,.042,.088,3.13,.119);
+      if(hotel&&door.nx===1){
+        // Clad the jamb inside its existing footprint. No new obstruction
+        // through the doorway or across the pavement.
+        strip('metal','55443a',s*4.064,2.342,.145,.775,4.62,.207);
+        for(let i=0;i<5;i++)strip('metal',i%2?'af7d48':'ddbc91',s*(3.746+i*.157),2.342,.266,.076,4.62,.067);
+      }
       strip('metal',iron,s*2.69,3.14,.77,.039,.057,1.6)
     }
     strip('weave',trim,0,.082,-1.24,4.83,.015,2.18);
@@ -100,12 +120,13 @@ function build(scene,v,maps,mobile,exhibits){
     const {strip}=face(bay);
     strip('metal',finishMetal,0,1.023,-.244,5.68,.09,.68);
     strip('metal',ink,0,3.31,-.244,5.68,.13,.6);
-    strip('lamp',accent,0,3.232,-.37,5.41,.025,.034);
+    strip('lamp',rio?milk:accent,0,3.232,-.37,5.41,.025,.034);
     for(const s of [-1,1])strip('metal',iron,s*2.741,2.13,-.226,.096,2.21,.55);
     for(let i=0;i<4;i++)strip('metal',trim,0,3.04+i*.076,.048,5.46,.043,.113)
   }
   let art=0;
   for(const part of v.parts){
+    if(furnished?.(part))continue;
     const {type,x,z,w,d,h,b,face:s}=part,y=(h+b)/2,t=h-b;
     const body=(k,c)=>B(k,c,x,y,z,w,t,d);
     const band=(k,c,at,H,r=.04)=>B(k,c,x,at,z,w+r,H,d+r);
@@ -134,13 +155,13 @@ function build(scene,v,maps,mobile,exhibits){
       }
       case 'jamb':case 'sill':case 'return':case 'lintel':case 'pier':{
         const column=type==='pier';
-        body(column?'timber':type==='return'&&!rio?'stone':wall,column?hotel?'d1a688':rio?'713d56':'efebe7':rio?'aa8295':base);
+        body(column?'timber':type==='return'&&!rio?'stone':wall,column?hotel?'d1a688':rio?'834b2c':'efebe7':rio?'cab391':base);
         if(b===0){
           band('metal',trim,.18,.26);
           band('metal',finishMetal,.328,.045,.06)
         }
         if(type==='lintel'){
-          band('metal',trim,4.308,.2,.082);band('lamp',accent,4.19,.04,.09)
+          band('metal',trim,4.308,.2,.082);band('lamp',rio?milk:accent,4.19,.04,.09)
         }
         if(column){
           for(const f of [-1,1]){
@@ -149,7 +170,7 @@ function build(scene,v,maps,mobile,exhibits){
           }
           band('metal',trim,3.98,.43,.13);band('lamp',light,3.72,.049,.15)
         }
-        if(type==='return'){
+        if(type==='return'&&!(rio&&z>Z+8)){
           const nx=w<d?Math.sign(X-x):0,nz=w>d?Math.sign(Z-z):0;
           const rot=Math.atan2(nx,nz),size=Math.min(3.55,Math.max(w,d)*.64);
           B('metal',iron,x+nx*.29,2.056,z+nz*.29,size+.18,2.38,.094,rot);
@@ -304,13 +325,13 @@ function build(scene,v,maps,mobile,exhibits){
         break
       }
       case 'screen':{
-        body('timber',rio?'aa6288':'9b8167');
+        body('timber',rio?'9e7048':'9b8167');
         const n=Math.floor(Math.max(w,d)/.19);
         for(let j=0;j<n;j++){
           const f=(j+.5)/n-.5;
           B('metal',j%5===0?finishMetal:trim,x+(w>d?w*f:0),y,z+(d>w?d*f:0),w>d?.061:w+.115,h,w>d?d+.115:.061)
         }
-        band('lamp',accent,h-.109,.039,.16);break
+        band('lamp',rio?milk:accent,h-.109,.039,.16);break
       }
       case 'planter':{
         body('stone',rio?'835879':'eae3cf');
@@ -330,16 +351,18 @@ function build(scene,v,maps,mobile,exhibits){
 // on characters and vehicles without a shader rebuild on the first entry.
 export function interiors(scene,w,maps,mobile,hemi,models={}){
   const exhibits={};
+  maps.guests=models['terrace-guests'];
   for(const key of ['district','block','works']){
     const model=models[key]?.getObjectByName(key+'-exhibit');
     if(!model)continue;
     model.material.map.anisotropy=mobile?2:8;
     exhibits[key]=model;
   }
-  const rooms=w.venues.map(v=>({v,model:build(scene,v,maps,mobile,exhibits)}));
+  const rooms=w.venues.map(v=>({v,model:buildVenue(scene,v,maps,mobile,exhibits)}));
   const displays=Object.values(exhibits);
   const fill=new T.PointLight(0xffe6ad,0,12,2);scene.add(fill);
   const sky=new T.Color(0xbedcff),interior=new T.Color(),ground=new T.Color(0xf3be94);
+  const warmDining=new T.Color(0xffca8d),windowLight=new T.Color(0xe7f3ff);
   return (p,profile,live)=>{
     for(const prop of displays)prop.visible=prop.position.distanceToSquared(p)<(mobile?13:19)**2;
     let strength=0;
@@ -347,10 +370,16 @@ export function interiors(scene,w,maps,mobile,hemi,models={}){
       const dx=p.x-v.x,dz=p.z-v.z;
       model.visible=dx*dx+dz*dz<(profile==='fast'?115:188)**2;
       const depth=Math.min(v.w*.5-Math.abs(dx),v.d*.5-Math.abs(dz));
+      // Fill the depth buffer with the occupied room before shading far streets.
+      model.renderOrder=depth>=0&&p.y<4.7?-1:0;
       if(!live||depth<=-2||p.y>4.7)continue;
       strength=clamp((depth+2)/5,0,1)*clamp((4.7-p.y)/.48,0,1);
       const color=v.id==='rio'?0xff6bb9:v.id==='hotel'?0xffca81:0xf6faff;
       interior.setHex(color);
+      if(v.id==='rio'){
+        const side=clamp((Math.abs(dx)-5)/3,0,1);
+        interior.lerp(warmDining,side).lerp(windowLight,side*clamp((dz-7)/4,0,1))
+      }
       fill.position.set(v.x+10*Math.sin(dx*.117),3.97,v.z+10*Math.sin(dz*.117));
       fill.color.copy(interior)
     }

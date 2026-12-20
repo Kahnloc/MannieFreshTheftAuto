@@ -72,6 +72,7 @@ void APortPawn::BeginPlay()
     }
     File.Empty();
     if(BuildCity())Connect();
+    else UE_LOG(LogTemp,Error,TEXT("Port Sol load failed: %s"),*Status);
 }
 
 void APortPawn::Connect()
@@ -80,18 +81,29 @@ void APortPawn::Connect()
     FParse::Value(FCommandLine::Get(),TEXT("MatchHost="),Host);
     FParse::Value(FCommandLine::Get(),TEXT("Room="),Room);
     FParse::Value(FCommandLine::Get(),TEXT("Runner="),Name);
+    bThird=FParse::Param(FCommandLine::Get(),TEXT("ThirdPerson"));
+    UE_LOG(LogTemp,Display,TEXT("Port Sol loaded. Starting match connection."));
+    if(Host.StartsWith(TEXT("127.0.0.1:")))BeginReview();
     if(Room.IsEmpty()){Status=TEXT("Launch with Join.cmd and the host's invitation.");return;}
     Status=TEXT("Connecting to ")+Host;
     FModuleManager::LoadModuleChecked<FWebSocketsModule>(TEXT("WebSockets"));
-    Socket=FWebSocketsModule::Get().CreateWebSocket(TEXT("ws://")+Host+TEXT("/play"),FString());
+    // libwebsockets omits the port in Origin even for non-default ports.
+    TMap<FString,FString> Headers;
+    Headers.Add(TEXT("X-Port-Sol-Client"),TEXT("Unreal5"));
+    Socket=FWebSocketsModule::Get().CreateWebSocket(TEXT("ws://")+Host+TEXT("/play"),FString(),Headers);
     Socket->OnConnected().AddWeakLambda(this,[this,Room,Name](){
+        UE_LOG(LogTemp,Display,TEXT("Port Sol connected."));
         FObj Join=MakeShared<FJsonObject>();
         Join->SetStringField(TEXT("type"),TEXT("join"));
+        Join->SetNumberField(TEXT("flow"),1);
         Join->SetStringField(TEXT("room"),Room);
         Join->SetNumberField(TEXT("version"),1);
         int32 Special=0;
         FParse::Value(FCommandLine::Get(),TEXT("Special="),Special);
         Join->SetNumberField(TEXT("tool"),FMath::Clamp(Special,0,FPortTersla::Tool));
+        int32 LookId=-1;
+        if(FParse::Value(FCommandLine::Get(),TEXT("LookId="),LookId)&&LookId>=0&&LookId<6)
+            Join->SetNumberField(TEXT("lookId"),LookId);
         Join->SetStringField(TEXT("name"),Name);
         FString Wire;
         FJsonSerializer::Serialize(Join.ToSharedRef(),TJsonWriterFactory<>::Create(&Wire));
@@ -99,10 +111,18 @@ void APortPawn::Connect()
     });
     Socket->OnMessage().AddUObject(this,&APortPawn::Receive);
     Socket->OnConnectionError().AddWeakLambda(this,[this](const FString& Error){
+        UE_LOG(LogTemp,Warning,TEXT("Match connection failed: %s"),*Error);
+#if WITH_EDITOR
+        if(ReviewViews.IsValid())FPlatformMisc::RequestExit(false);
+#endif
         Status=TEXT("Connection failed. Check the host and relaunch. ")+Error;
         Me.Reset();
     });
     Socket->OnClosed().AddWeakLambda(this,[this](int32 Code,const FString& Reason,bool){
+        UE_LOG(LogTemp,Display,TEXT("Match closed (%d) %s"),Code,*Reason);
+#if WITH_EDITOR
+        if(ReviewViews.IsValid())FPlatformMisc::RequestExit(false);
+#endif
         Status=FString::Printf(TEXT("Disconnected (%d) %s. Relaunch to rejoin."),Code,*Reason);
         Me.Reset();
     });
@@ -131,9 +151,44 @@ void APortPawn::Receive(const FString& Wire)
     if(Packet->GetStringField(TEXT("type"))==TEXT("hello")){Self=Packet->GetIntegerField(TEXT("id"));return;}
     if(Packet->GetStringField(TEXT("type"))!=TEXT("state"))return;
     Snapshot=Packet;
+    const double Arrived=FPlatformTime::Seconds();
+    // Interpolate one update behind the server on unoccupied traffic.
+    // Never interpolate a wrap across the map, a wreck or a takeover.
+    auto Remember=[this,Arrived](int32 Id,double X,double Z){
+        const auto* Old=Cars.Find(Id);
+        if(!Old)return;
+        auto& S=TrafficSamples.FindOrAdd(Id);
+        const double Remaining=FMath::Clamp(1.-20.*(Arrived-S.Began),0.,1.);
+        const FVector Error=FVector(Z-(*Old)->GetNumberField(TEXT("z")),
+            (*Old)->GetNumberField(TEXT("x"))-X,0.)*100.+S.Offset*Remaining;
+        S.Offset=Error.SizeSquared()<400.*400.?Error:FVector::ZeroVector;
+        S.Began=Arrived;
+    };
     for(const auto& Item : Packet->GetArrayField(TEXT("cars"))){
         const auto& C=Item->AsObject();
-        Cars.Add(C->GetIntegerField(TEXT("id")),C);
+        const int32 Id=C->GetIntegerField(TEXT("id"));
+        if(C->GetNumberField(TEXT("auto"))>0&&!C->GetIntegerField(TEXT("driver"))&&!C->GetIntegerField(TEXT("down")))
+            Remember(Id,C->GetNumberField(TEXT("x")),C->GetNumberField(TEXT("z")));
+        else TrafficSamples.Remove(Id);
+        Cars.Add(Id,C);
+    }
+    const TArray<TSharedPtr<FJsonValue>>* Stream=nullptr;
+    if(Packet->TryGetArrayField(TEXT("flow"),Stream)){
+        const auto& Values=*Stream;
+        for(int32 I=0;I+6<Values.Num();I+=7){
+            const int32 Id=int32(Values[I]->AsNumber());
+            auto* Existing=Cars.Find(Id);
+            if(!Existing)continue;
+            const double X=Values[I+1]->AsNumber()*.01,Z=Values[I+2]->AsNumber()*.01;
+            Remember(Id,X,Z);
+            const auto& C=*Existing;
+            C->SetNumberField(TEXT("x"),X);
+            C->SetNumberField(TEXT("z"),Z);
+            C->SetNumberField(TEXT("a"),Values[I+3]->AsNumber()*.0001);
+            C->SetNumberField(TEXT("s"),Values[I+4]->AsNumber()*.01);
+            C->SetNumberField(TEXT("braking"),Values[I+5]->AsNumber()*.001);
+            C->SetNumberField(TEXT("lean"),Values[I+6]->AsNumber()*.001);
+        }
     }
     TSet<int32> PresentPlayers;
     ChargedPlayers.Reset();
@@ -146,11 +201,20 @@ void APortPawn::Receive(const FString& Wire)
         const bool ResetView=bFirst || (Me.IsValid() && Me->GetIntegerField(TEXT("down"))>0 && P->GetIntegerField(TEXT("down"))==0);
         const int32 Car=P->GetIntegerField(TEXT("car"));
         if(ResetView){
-            Yaw=P->GetNumberField(TEXT("a"));Pitch=0;bFirst=false;
+            PointerAim.Reset();
+            Yaw=P->GetNumberField(TEXT("a"));Pitch=ReviewViews.IsValid()?P->GetNumberField(TEXT("p")):0.;bFirst=false;
             Centre=FVector(-P->GetNumberField(TEXT("z")),P->GetNumberField(TEXT("x")),P->GetNumberField(TEXT("y")))*100.;
+            FirstPersonEye=0.;
+            LastShellTick=-1;
             Contact.Reset();Points=Kick=Confirm=Red=AimBlend=ReloadBlend=SwapTime=0;LastGun=-1;DirectTime=-10.;
         }
         if(Car>=0&&Cars.Contains(Car)&&(!Me.IsValid()||Me->GetIntegerField(TEXT("car"))!=Car))Yaw=Cars[Car]->GetNumberField(TEXT("a"));
+        const int32 Gun=P->GetIntegerField(TEXT("gun"));
+        const FNetRow* Handling=nullptr;
+        const double AimTicks=Data->TryGetArrayField(TEXT("handling"),Handling)&&Handling->IsValidIndex(Gun)?
+            (*Handling)[Gun]->AsArray()[0]->AsNumber():0.;
+        AimInput.Rebase(Sequence,P->GetIntegerField(TEXT("seq")),Gun,AimTicks,P->GetNumberField(TEXT("ads")),
+            ResetView||Car>=0||P->GetIntegerField(TEXT("down"))>0||P->HasTypedField<EJson::Object>(TEXT("tumble")));
         Me=P;
     }
     for(const auto& Item : Packet->GetArrayField(TEXT("events")))Event(Item->AsObject());
@@ -193,6 +257,12 @@ void APortPawn::Sound(bool Boom,const FVector& Origin,int32 Kind,bool Impact)
         const float Clang=Impact?.22f*FMath::Sin(T*2468.f)+.12f*FMath::Sin(T*3176.f):0.f;
         Wave[I]=int16((Filter*.7f+Pulse*.23f+Clang)*24000*Envelope);
     }
+    PlayMono(Wave,Volume);
+}
+
+void APortPawn::PlayMono(const TArray<int16>& Wave,float Volume)
+{
+    const int32 N=Wave.Num();
     USoundWaveProcedural* Clip=NewObject<USoundWaveProcedural>(this);
     Clip->SetSampleRate(22050);
     Clip->NumChannels=1;
@@ -202,6 +272,32 @@ void APortPawn::Sound(bool Boom,const FVector& Origin,int32 Kind,bool Impact)
         FTimerHandle StopHandle;
         GetWorldTimerManager().SetTimer(StopHandle,Audio,&UAudioComponent::Stop,Clip->Duration+.02f,false);
     }
+}
+
+void APortPawn::FootSound(const FObj& ContactEvent)
+{
+    if(!Me.IsValid()||Me->GetIntegerField(TEXT("down"))||Me->GetIntegerField(TEXT("car"))>=0)return;
+    const bool Land=ContactEvent->GetBoolField(TEXT("land")),Side=ContactEvent->GetBoolField(TEXT("side"));
+    const FString Ground=ContactEvent->GetStringField(TEXT("ground"));
+    const bool Road=Ground==TEXT("asphalt"),Room=Ground==TEXT("interior");
+    const double Hz=(Road?112.:Room?161.:136.)*(Side?.96:1.04)*(Land?.79:1.);
+    // Same local noise generator, contact envelope and sample rate as sole().
+    uint32 Seed=uint32(ContactEvent->GetIntegerField(TEXT("tick")));
+    double Low=0.,High=0.;
+    TArray<int16> Wave;
+    Wave.SetNumUninitialized(Land?6174:3969);
+    for(int32 I=0;I<Wave.Num();++I){
+        const double T=I/22050.,S=T-(Land?.046:.028);
+        Seed=Seed*1664525u+1013904223u;
+        const double Noise=Seed/2147483648.-1.;
+        Low+=(Noise-Low)*.054;High+=(Noise-High)*(Road?.42:.67);
+        const double Hit=FMath::Min(1.,T*680.)*FMath::Exp(-T*(Land?24.:37.));
+        const double Toe=S>0.?FMath::Min(1.,S*410.)*FMath::Exp(-S*(Room?20.:31.)):0.;
+        const double Body=FMath::Sin(2.*UE_DOUBLE_PI*Hz*T/(1.+4.*T));
+        const double Sample=(Body*.28+Low*.9)*Hit+(High-Low)*((Road?.26:.14)*Hit+.23*Toe)+Low*.54*Toe;
+        Wave[I]=int16(32767.*FMath::Clamp(Sample,-1.,1.));
+    }
+    PlayMono(Wave,.55f*FMath::Clamp(float(ContactEvent->GetNumberField(TEXT("strength"))),0.f,1.f));
 }
 
 UStaticMeshComponent* APortPawn::NewOrb()
@@ -219,7 +315,7 @@ UStaticMeshComponent* APortPawn::NewOrb()
 }
 
 void APortPawn::SpawnEffect(const FVector& Origin,const FVector& Velocity,const FVector& Size,
-    const FString& Color,double Life,double Gravity,bool bStretch)
+    const FString& Color,double Life,double Gravity,bool bStretch,bool bBreakerSource)
 {
     int32 Index=Effects.IndexOfByPredicate([](const FPortEffect& E){return E.TimeLeft<=0.;});
     if(Index==INDEX_NONE){
@@ -236,6 +332,9 @@ void APortPawn::SpawnEffect(const FVector& Origin,const FVector& Velocity,const 
     E.Duration=E.TimeLeft=Life;
     E.Gravity=Gravity;
     E.bStretch=bStretch;
+    E.bBreakerSource=bBreakerSource;
+    E.bFirstDraw=bBreakerSource;
+    if(bBreakerSource&&bStretch)E.TraceEnd=Origin+.5*Velocity;
     auto* Ball=EffectPool[Index].Get();
     const FString Surface=Color==TEXT("494545")?TEXT("Smoke"):Color==TEXT("3f454e")?TEXT("Paint"):TEXT("Glow");
     Ball->SetMaterial(0,Tint(Color,Surface));
@@ -256,7 +355,7 @@ void APortPawn::Arc(const FVector& From,const FVector& To,double Width)
     }
 }
 
-void APortPawn::Flash(const FVector& Origin,bool Boom,bool Electric)
+void APortPawn::Flash(const FVector& Origin,bool Boom,bool Electric,bool bBreakerSource)
 {
     const double Now=GetWorld()->GetTimeSeconds();
     int32 Index=LightExpiry.IndexOfByPredicate([Now](double End){return End<=Now;});
@@ -274,24 +373,53 @@ void APortPawn::Flash(const FVector& Origin,bool Boom,bool Electric)
         for(int32 I=1;I<Flashes.Num();I++)if(LightExpiry[I]<LightExpiry[Index])Index=I;
     }
     auto* Light=Flashes[Index].Get();
+    if(bBreakerSource)BreakerLight=Index;
+    else if(BreakerLight==Index)BreakerLight=INDEX_NONE;
     Light->SetWorldLocation(Origin);
     Light->SetLightColor(Electric?FLinearColor(.15f,.71f,1.f):FLinearColor(1,.36f,.085f));
-    Light->SetIntensity(Boom?310000.f:6300.f);
+    Light->SetIntensity(Boom?310000.f:bBreakerSource?2950.f:6300.f);
     Light->SetAttenuationRadius(Boom?1150.f:230.f);
     Light->SetVisibility(true);
-    LightExpiry[Index]=Now+(Boom?.24:.065);
+    LightExpiry[Index]=Now+(Boom?.24:bBreakerSource?.047:.065);
 }
 
 void APortPawn::DrawEffects(float Dt)
 {
     const double Now=GetWorld()->GetTimeSeconds();
     for(int32 I=0;I<Flashes.Num();I++)if(LightExpiry[I]<=Now)Flashes[I]->SetVisibility(false);
+    if(BreakerLight!=INDEX_NONE){
+        auto* Light=Flashes[BreakerLight].Get();
+        const double Remaining=LightExpiry[BreakerLight]-Now;
+        if(!bBreakerVisible||Remaining<=0.){
+            Light->SetVisibility(false);
+            BreakerLight=INDEX_NONE;
+        }else{
+            Light->SetWorldLocation(BreakerMuzzle+BreakerFacing.Vector()*5.);
+            Light->SetIntensity(float(2950.*Remaining/.047));
+        }
+    }
     for(int32 I=0;I<Effects.Num();++I){
         auto& E=Effects[I];
         if(E.TimeLeft<=0.)continue;
         auto* Ball=EffectPool[I].Get();
-        E.TimeLeft-=Dt;
+        // Charge only time elapsed since the attached pulse first appeared.
+        if(!E.bFirstDraw)E.TimeLeft-=Dt;
+        E.bFirstDraw=false;
+        if(E.bBreakerSource&&!bBreakerVisible)E.TimeLeft=0.;
         if(E.TimeLeft<=0.){Ball->SetVisibility(false);continue;}
+        // A network event can arrive before this frame's hands are posed.
+        // Resolve its near end here. Hits stay at the authoritative points.
+        if(E.bBreakerSource&&bBreakerVisible){
+            if(E.bStretch){
+                const FVector Path=E.TraceEnd-BreakerMuzzle;
+                E.Origin=BreakerMuzzle+.5*Path;
+                E.Angle=Path.Rotation();
+                E.Size.X=Path.Size();
+            }else{
+                E.Origin=BreakerMuzzle+BreakerFacing.Vector()*(.5*E.Size.X*FMath::Sqrt(E.TimeLeft/E.Duration));
+                E.Angle=BreakerFacing;
+            }
+        }
         E.Velocity.Z-=E.Gravity*Dt;
         E.Origin+=E.Velocity*Dt;
         const double Factor=FMath::Sqrt(E.TimeLeft/E.Duration);
@@ -307,6 +435,10 @@ void APortPawn::DrawEffects(float Dt)
         const bool Lobbed=Shot->GetIntegerField(TEXT("gun"))==FPortGuide::Comet;
         const bool Electric=Shot->HasField(TEXT("electric"))&&Shot->GetBoolField(TEXT("electric"));
         const FVector Axis=FromRow(Shot->GetArrayField(TEXT("v"))).GetSafeNormal();
+        // Limit the apparent size of the shooter's glow. The normal
+        // 122 cm tail can otherwise project behind the camera at launch.
+        const bool NearView=Lobbed&&!bThird&&Shot->GetIntegerField(TEXT("owner"))==Self;
+        const double GlowSize=NearView?FMath::Min(1.,FVector::Distance(Pos,CameraPos)/640.):1.;
         for(int32 I=0;I<2;I++){
             if(UsedBalls==Orbs.Num())Orbs.Add(NewOrb());
             auto* Ball=Orbs[UsedBalls++].Get();
@@ -314,7 +446,7 @@ void APortPawn::DrawEffects(float Dt)
                 I?(Lobbed?TEXT("ffad48"):TEXT("ff7324")):TEXT("fff8d2");
             Ball->SetMaterial(0,Tint(Color,TEXT("Glow")));
             const FVector Scale=I?FVector(Lobbed?1.22:.74,.053,.053):FVector(.22,.16,.16);
-            Ball->SetWorldTransform(FTransform(Axis.Rotation(),Pos-Axis*(I?(Lobbed?61.:38.):0.),Scale));
+            Ball->SetWorldTransform(FTransform(Axis.Rotation(),Pos-Axis*(I?(Lobbed?61.:38.):0.)*GlowSize,Scale*GlowSize));
             Ball->SetVisibility(true);
         }
     }
@@ -363,6 +495,21 @@ void APortPawn::DrawEffects(float Dt)
 void APortPawn::Event(const FObj& Msg)
 {
     const FString Type=Msg->GetStringField(TEXT("type"));
+    if(Type==TEXT("shell")){
+        if(Msg->GetIntegerField(TEXT("id"))!=Self||!Me.IsValid()||
+            Me->GetIntegerField(TEXT("gun"))!=FPortGuide::Comet||
+            Me->GetIntegerField(TEXT("down"))||Me->GetIntegerField(TEXT("car"))>=0)return;
+        const int32 Ammo=Msg->GetIntegerField(TEXT("ammo")),TickId=Msg->GetIntegerField(TEXT("tick"));
+        if(Ammo>=1&&Ammo<=5&&TickId>LastShellTick){
+            LastShellTick=TickId;
+            ShellSound(Ammo);
+        }
+        return;
+    }
+    if(Type==TEXT("foot")){
+        if(Msg->GetIntegerField(TEXT("id"))==Self)FootSound(Msg);
+        return;
+    }
     const double Now=GetWorld()->GetTimeSeconds();
     if(Type==TEXT("spawn")){
         const int32 Id=Msg->GetIntegerField(TEXT("id"));
@@ -484,6 +631,7 @@ void APortPawn::Event(const FObj& Msg)
     if(!Boom)Motion.FindOrAdd(Msg->GetIntegerField(TEXT("id"))).Shot=Now;
     const int32 Kind=Msg->HasField(TEXT("gun"))?Msg->GetIntegerField(TEXT("gun")):0;
     FVector O=FromRow(Msg->GetArrayField(TEXT("o")));
+    const bool LocalBreaker=!Boom&&Kind==3&&!bThird&&bBreakerVisible&&Msg->GetIntegerField(TEXT("id"))==Self;
     if(!Boom&&Msg->GetIntegerField(TEXT("id"))==Self){
         const FNetRow* Handling=nullptr;
         Data->TryGetArrayField(TEXT("handling"),Handling);
@@ -496,7 +644,8 @@ void APortPawn::Event(const FObj& Msg)
     if(FVector::DistSquared(O,CameraPos)>FMath::Square(11500.))return;
     const bool Electric=Msg->HasField(TEXT("electric"))&&Msg->GetBoolField(TEXT("electric"));
     Sound(Boom,O,Kind);
-    if(Boom||FVector::DistSquared(O,CameraPos)<FMath::Square(3000.))Flash(O,Boom,Electric);
+    if(LocalBreaker)O=BreakerMuzzle;
+    if(Boom||FVector::DistSquared(O,CameraPos)<FMath::Square(3000.))Flash(O,Boom,Electric,LocalBreaker);
     if(Boom){
         SpawnEffect(O,FVector(0,0,25),FVector(320),TEXT("fff1a0"),.17);
         for(int32 I=0;I<24;I++){
@@ -508,7 +657,10 @@ void APortPawn::Event(const FObj& Msg)
         }
         return;
     }
-    SpawnEffect(O,FVector::ZeroVector,FVector(10),Electric?TEXT("8cfdff"):TEXT("ffdb91"),.063);
+    if(LocalBreaker){
+        SpawnEffect(O,FVector::ZeroVector,FVector(17,5.2,5.2),Electric?TEXT("8cfdff"):TEXT("ffce74"),.042,0.,false,true);
+        SpawnEffect(O,FVector::ZeroVector,FVector(8.5,7.2,4.8),Electric?TEXT("96faff"):TEXT("ff9732"),.029,0.,false,true);
+    }else SpawnEffect(O,FVector::ZeroVector,FVector(10),Electric?TEXT("8cfdff"):TEXT("ffdb91"),.063);
     if(Msg->HasField(TEXT("delivery"))&&Msg->GetStringField(TEXT("delivery"))==TEXT("PROJECTILE"))return;
     const auto& Ends=Msg->GetArrayField(TEXT("ends"));
     const FNetRow* Surfaces=nullptr;
@@ -516,7 +668,7 @@ void APortPawn::Event(const FObj& Msg)
     for(int32 I=0;I<Ends.Num();++I){
         const FVector B=FromRow(Ends[I]->AsArray()),Path=B-O;
         const double Width=Ends.Num()>1?.63:1.35;
-        SpawnEffect((O+B)*.5,Path,FVector(Path.Size(),Width,Width),Electric?TEXT("60ddff"):TEXT("fff2b1"),.059,0,true);
+        SpawnEffect((O+B)*.5,Path,FVector(Path.Size(),Width,Width),Electric?TEXT("60ddff"):TEXT("fff2b1"),.059,0,true,LocalBreaker);
         if(Electric&&I==0&&Path.SizeSquared()>100.)Arc(O,O+Path.GetClampedToMaxSize(255.),Width);
         if(!Surfaces||!Surfaces->IsValidIndex(I))continue;
         const FString Surface=(*Surfaces)[I]->AsString();
@@ -534,9 +686,12 @@ void APortPawn::CancelPendingThrow()
     // even if the game stops ticking while the window is in the background.
     SuppressThrow=true;
     Held=PendingPresses=0;
+    AimInput.Reset(Sequence);
+    PointerAim.Reset();
     if(!Socket.IsValid()||!Socket->IsConnected()||!Snapshot.IsValid()||!Me.IsValid())return;
     Socket->Send(FString::Printf(TEXT("[%d,16384,%.6f,%.6f,%d]"),++Sequence,Yaw,Pitch,
         Snapshot->GetIntegerField(TEXT("tick"))));
+    AimInput.Send(Sequence,16384,false,true);
 }
 
 void APortPawn::Tick(float Dt)
@@ -549,6 +704,7 @@ void APortPawn::Tick(float Dt)
         PC->ConsoleCommand(TEXT("quit"));return;
     }
     if(!Me.IsValid()||!Snapshot.IsValid()||!Socket.IsValid()||!Socket->IsConnected())return;
+    if(ReviewViews.IsValid()){CaptureReview(Dt);return;}
     const auto* Client=GetWorld()->GetGameViewport();
     if(Client&&Client->Viewport&&!Client->Viewport->HasFocus()){
         bCrouchToggle=false;
@@ -556,6 +712,7 @@ void APortPawn::Tick(float Dt)
         return;
     }
     if(PC->WasInputKeyJustPressed(EKeys::V))bThird=!bThird;
+    if(PC->WasInputKeyJustPressed(EKeys::L))SetLighting((LightingPreset+1)%3);
     bScores=PC->IsInputKeyDown(EKeys::Tab);
     Held=0;
     auto Bind=[&](FKey Key,int32 Mask){
@@ -597,7 +754,13 @@ void APortPawn::Tick(float Dt)
     }
     float DX,DY;
     PC->GetInputMouseDelta(DX,DY);
-    const double Sens=(Held&128)&&!SelectingThrow?.00125:.00235;
+    // Keep the existing vehicle and third-person controls.
+    const bool Driving=Me->GetIntegerField(TEXT("car"))>=0;
+    const bool AimBlocked=SelectingThrow||Me->GetIntegerField(TEXT("load"))>0||Me->GetIntegerField(TEXT("ammo"))<=0;
+    const bool AimDisabled=Driving||Me->GetIntegerField(TEXT("down"))>0||Me->HasTypedField<EJson::Object>(TEXT("tumble"));
+    const double PointerBlend=PointerAim.Sample(FPlatformTime::Seconds(),AimInput.Weapon,AimInput.Ticks,
+        (Held&128)!=0,AimBlocked,AimDisabled);
+    const double Sens=(Driving||bThird)?((Held&128)&&!SelectingThrow?.00125:.00235):FPortAim::Scale(AimInput.Weapon,PointerBlend);
     Yaw+=DX*Sens;Pitch=FMath::Clamp(Pitch+DY*Sens,-1.46,1.46);
     int32 Car=Me->GetIntegerField(TEXT("car"));
     if(Car>=0&&Cars.Contains(Car)&&!(Held&128)){
@@ -608,7 +771,10 @@ void APortPawn::Tick(float Dt)
     Debt=FMath::Min(.1,Debt+Dt);
     while(Debt>=1./60.){
         Debt-=1./60.;
-        Socket->Send(FString::Printf(TEXT("[%d,%d,%.6f,%.6f,%d]"),++Sequence,Held|PendingPresses,
+        const int32 Buttons=Held|PendingPresses;
+        ++Sequence;
+        AimInput.Send(Sequence,Buttons,AimBlocked,AimDisabled);
+        Socket->Send(FString::Printf(TEXT("[%d,%d,%.6f,%.6f,%d]"),Sequence,Buttons,
             Yaw,Pitch,Snapshot->GetIntegerField(TEXT("tick"))));
         PendingPresses=0;
     }
@@ -618,5 +784,25 @@ void APortPawn::Tick(float Dt)
 void APortPawn::CalcCamera(float DeltaTime,FMinimalViewInfo& OutResult)
 {
     OutResult.Location=CameraPos;OutResult.Rotation=View;OutResult.FOV=Lens;
+    // PortScene calculates horizontal FOV at 16:9. Recover the intended
+    // vertical angle on every display, including packaged gameplay.
+    bool VerticalLens=bVerticalLens;
+#if WITH_EDITOR
+    VerticalLens|=ReviewIndex>=0;
+#endif
+    if(VerticalLens){
+        OutResult.AspectRatio=float(FPortAim::Aspect);
+        OutResult.AspectRatioAxisConstraint=AspectRatio_MaintainYFOV;
+    }
+    OutResult.PostProcessBlendWeight=1.f;
+    auto& Settings=OutResult.PostProcessSettings;
+    Settings.bOverride_BloomIntensity=true;
+    Settings.BloomIntensity=LightingPreset==2?.69f:LightingPreset==1?.52f:.34f;
+    Settings.bOverride_ScreenSpaceReflectionQuality=true;
+    Settings.ScreenSpaceReflectionQuality=96.f;
+    Settings.bOverride_ScreenSpaceReflectionIntensity=true;
+    Settings.ScreenSpaceReflectionIntensity=98.f;
+    Settings.bOverride_ScreenSpaceReflectionMaxRoughness=true;
+    Settings.ScreenSpaceReflectionMaxRoughness=.64f;
 }
 

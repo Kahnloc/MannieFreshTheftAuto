@@ -140,19 +140,74 @@ function damagedDepth(uniforms){
   return material;
 }
 
+// Panels are baked into the chassis frame and shared by all cars of a type.
+// Horizontal rays only need triangles crossing the impact height. Keep the
+// immutable source indices and build the height bands once during loading.
+const bands=new WeakMap();
+const band=y=>Math.floor(y*20);
+export function preparePanelContacts(geometry){
+  if(bands.has(geometry))return bands.get(geometry);
+  const {position}=geometry.attributes,index=geometry.index?.array,rows=new Map();
+  const count=index?.length??position.count;
+  for(let i=0;i<count;i+=3){
+    const a=position.getY(index?.[i]??i),b=position.getY(index?.[i+1]??i+1),c=position.getY(index?.[i+2]??i+2);
+    const last=band(Math.max(a,b,c));
+    for(let j=band(Math.min(a,b,c));j<=last;j++){
+      let row=rows.get(j);
+      if(!row)rows.set(j,row=[]);
+      row.push(i)
+    }
+  }
+  for(const [j,row] of rows)rows.set(j,new Uint32Array(row));
+  bands.set(geometry,rows);
+  return rows
+}
+
+function tracePanel(meshes,ray){
+  const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),hit=new T.Vector3();
+  let nearest=4,point=null;
+  for(const {geometry,material} of meshes){
+    const row=preparePanelContacts(geometry).get(band(ray.origin.y));
+    if(!row)continue;
+    const {position}=geometry.attributes,index=geometry.index?.array;
+    const back=material.side===T.BackSide,cull=material.side!==T.DoubleSide;
+    for(const i of row){
+      a.fromBufferAttribute(position,index?.[i]??i);
+      b.fromBufferAttribute(position,index?.[i+1]??i+1);
+      c.fromBufferAttribute(position,index?.[i+2]??i+2);
+      if(!ray.intersectTriangle(back?c:a,b,back?a:c,cull,hit))continue;
+      const distance=ray.origin.distanceTo(hit);
+      if(distance<=nearest){
+        nearest=distance;
+        (point??=new T.Vector3()).copy(hit)
+      }
+    }
+  }
+  return point
+}
+
 const outward=[[0,0,1],[0,0,-1],[1,0,0],[-1,0,0]];
 // A server hit can be on the collision box, several centimetres away from
 // the actual car. Trace towards the cabin from the requested panel.
-function projectContact(root,meshes,point,zone,box){
+function projectContact(root,meshes,point,zone,box,allowInset){
   const dir=new T.Vector3(...outward[zone]);
   const local=root.worldToLocal(point.clone());
   local.x=clamp(local.x,-box.x*.91,box.x*.91);
   local.y=clamp(local.y,box.y*.16,box.y*.88);
   local.z=clamp(local.z,-box.z*.91,box.z*.91);
   local.addScaledVector(dir,4-local.dot(dir));
-  const ray=new T.Raycaster(root.localToWorld(local),dir.clone().negate().transformDirection(root.matrixWorld),0,4);
-  const hit=ray.intersectObjects(meshes,false)[0];
-  if(hit)return root.worldToLocal(hit.point);
+  const ray=new T.Ray(local,dir.negate());
+  const direct=tracePanel(meshes,ray);
+  if(direct||!allowInset)return direct;
+  // A box corner can overhang tapered glazing. Move toward the centre
+  // on the same face by at most 16 cm. Keep height and depth limits.
+  const across=zone<2?'x':'z',edge=local[across];
+  for(let i=1;i<=4;i++){
+    local[across]=Math.sign(edge)*Math.max(0,Math.abs(edge)-i*.04);
+    const hit=tracePanel(meshes,ray);
+    if(hit)return hit;
+    if(!local[across])break
+  }
   return null;
 }
 
@@ -179,7 +234,7 @@ export function createWear(t,scars){
     uniforms.wreck.value=state.down?1:0;
   }
   function impact(anchor,meshes,e){
-    const p=projectContact(anchor,meshes,e.point,e.zone,uniforms.boxSize.value);
+    const p=projectContact(anchor,meshes,e.point,e.zone,uniforms.boxSize.value,!isBike(t)&&!e.crash);
     if(p){
       contactMarks[scars.cursor].set(p.x,p.y,p.z,e.crash?.29:.088);
       scars.cursor=(scars.cursor+1)%contactMarks.length;
@@ -265,6 +320,7 @@ export function motorEffects(o,t,index){
   };
   const centre=attribute('centre'),style=attribute('style');
   const draw=new T.Mesh(geo,particleMaterial);
+  draw.name='Vehicle smoke and sparks';
   draw.frustumCulled=false;draw.renderOrder=2;geo.instanceCount=0;o.add(draw);
   const random=rng(index+599),jitter=()=>random()-.5,f=fleet[t],scale=isBike(t)?.61:1;
   const source=new T.Vector3(),secondary=new T.Vector3();

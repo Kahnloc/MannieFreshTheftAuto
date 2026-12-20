@@ -1,11 +1,73 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {MotionBuffer,pendingInput,PENDING_LIMIT} from '../Match/public/net-motion.mjs';
+import {MotionBuffer,pendingInput,PENDING_LIMIT,replayInput,automaticReports} from '../Match/public/net-motion.mjs';
 import {browserSnapshot,enqueueInput} from '../Match/server.mjs';
 import {Match} from '../Match/game.mjs';
-import {player,K,makeCar} from '../Match/public/sim.mjs';
+import {player,K,makeCar,combatStep,DT,gear} from '../Match/public/sim.mjs';
 
 const near=(a,b)=>assert(Math.abs(a-b)<1e-6,a+' vs '+b);
+function heldRound(p,{k}){
+  const pressed=k&~p.last;p.last=k;
+  return combatStep(p,k,pressed)
+}
+function burstFrame(){
+  const k=K.FIRE|K.AIM,first=player(1,'Self',0,0,0);
+  assert(heldRound(first,{k}));
+  const local={...first},host={...first};
+  const queue=Array.from({length:4},(_,i)=>({k,seq:684+i}));
+  for(const c of queue)heldRound(local,c);
+  // Three extra host ticks reused held command 683. Four new local inputs
+  // have not been acknowledged. The new cooldown expires on command 686.
+  for(let i=0;i<3;i++)heldRound(host,{k});
+  return {local,host,queue}
+}
+test('one newly reached automatic round is recovered after replay, without extra simulation',()=>{
+  const {local,host,queue}=burstFrame(),expected={...host},repeat={...host};
+  for(const cmd of queue)heldRound(expected,cmd);
+  assert.equal(local.fired,1);
+  assert.equal(replayInput(local,host,queue,heldRound),queue[2]);
+  assert.deepEqual(host,expected);assert.equal(host.fired,2);assert.equal(host.ammo,34);
+  assert.equal(replayInput(host,repeat,queue,heldRound),null);
+  assert.deepEqual(repeat,expected)
+});
+test('replay suppresses historical triggers, switch, release, death and stale burst feedback',()=>{
+  for(const change of [
+    ({local})=>local.deaths++,({local})=>local.gun=0,({local})=>local.last=0,
+    ({local})=>local.fired++,({host})=>host.down=1,({host})=>host.car=4,
+    ({host})=>host.tumble={},({host})=>host.last=0,
+    ({host,local})=>host.gun=local.gun=3,
+    ({queue})=>queue[3].k=0,({queue})=>queue[3].k|=K.LOAD,
+    ({queue})=>queue[2].k|=K.SWAP,({queue})=>queue[1].k|=K.CANCEL,
+    ({queue})=>queue.push(...queue,...queue)
+  ]){
+    const frame=burstFrame();change(frame);
+    const {local,host,queue}=frame,expected={...host};
+    for(const cmd of queue)heldRound(expected,cmd);
+    assert.equal(replayInput(local,host,queue,heldRound),null,change.toString());
+    assert.deepEqual(host,expected)
+  }
+});
+test('automatic report timing stays bounded and resets on a new trigger or weapon',()=>{
+  for(const gun of [1,2,7]){
+    const clock=automaticReports(),gap=gear[gun][3]*DT;
+    const delay=(serial,t)=>clock.delay({gun,serial},t);
+    near(delay(1,7),0);near(delay(2,7+gap-.01),.01);
+    near(delay(3,7+2*gap-.025),DT);
+    near(delay(4,7+3*gap+.042),0);
+    near(delay(6,7+3*gap+.045),0);
+    clock.reset();near(delay(7,7+3*gap+.054),0);
+    near(clock.delay({gun:3,serial:8},7+3*gap+.069),0);
+    near(delay(9,7+3*gap+.078),0)
+  }
+});
+test('a late second shot does not move the following four reports off the original beat',()=>{
+  const clock=automaticReports();
+  for(const [i,ms] of [7331,7440,7531,7632,7731,7832].entries())
+    near(clock.delay({gun:1,serial:i+1},ms/1000),0);
+  near(clock.delay({gun:1,serial:7},7.92),.011);
+  near(clock.delay({gun:1,serial:8},8.14),0);
+  near(clock.delay({gun:1,serial:9},8.23),.010)
+});
 test('high refresh displays interpolate local steps while look changes remain immediate',()=>{
   const game=frame(2),b=new MotionBuffer();
   b.record(game,game.vehicles,0);

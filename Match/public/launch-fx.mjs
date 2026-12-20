@@ -88,10 +88,11 @@ function batch(scene,tile,cap,smoke){
     const f=pool[cursor]??={p:new V(),v:new V(),axis:new V()};
     cursor=(cursor+1)%cap;
     f.p.copy(pos);if(velocity)f.v.copy(velocity);else f.v.set(0,0,0);
-    f.axis.set(0,0,0);
+    f.axis.set(0,0,0);f.gun=null;
     Object.assign(f,{color,size,life,alpha,kind,drag,gravity,age:-delay,seed:rand()*19,stretch:0,grow:0});
     return f
   }
+  const basis=new T.Matrix3();
   function draw(dt){
     let count=0;
     for(const f of pool){
@@ -101,6 +102,11 @@ function batch(scene,tile,cap,smoke){
       if(f.age<0)continue;
       const t=Math.min(1,Math.max(0,f.age-step)/f.life);
       const {v,p,kind,axis}=f;
+      if(f.gun){
+        if(!f.gun.visible||!f.gun.parent?.visible){f.age=f.life;continue}
+        p.copy(f.socket).applyMatrix4(f.gun.matrixWorld);
+        axis.copy(f.localAxis).applyMatrix3(basis.setFromMatrix4(f.gun.matrixWorld))
+      }
       if(f.stretch)axis.copy(v).multiplyScalar(f.stretch);
       const width=f.size*(1+f.grow*(1-(1-t)**2));
       const alpha=f.alpha*(1-t)**(smoke?.94:kind===1?.78:1.72);
@@ -128,25 +134,37 @@ export function launchEffects(scene,camera,tile,mobile=false){
     const f=cloud.spawn(p,color,size,t,alpha,hot?2:0,v,1.75,hot?-1.3:-.5,delay);
     f.grow=grow;f.stretch=hot?.092:0
   }
-  function jet(p,axis,span,width,color,life,alpha){
+  // Bind the short luminous core to the moving barrel. Smoke and sparks
+  // separate at ignition and continue along their own world trajectories.
+  const inverse=new T.Matrix4(),rotation=new T.Matrix3();
+  function attach(f,gun){
+    if(!gun)return;
+    f.gun=gun;
+    (f.socket??=new V()).copy(f.p).applyMatrix4(inverse);
+    (f.localAxis??=new V()).copy(f.axis).applyMatrix3(rotation)
+  }
+  function jet(p,axis,span,width,color,life,alpha,gun=null){
     const mid=p.clone().addScaledVector(axis,span*.5);
-    light.spawn(mid,color,width,life,alpha,1).axis.copy(axis).multiplyScalar(span)
+    const particle=light.spawn(mid,color,width,life,alpha,1);
+    particle.axis.copy(axis).multiplyScalar(span);
+    attach(particle,gun)
   }
   // Fireballs, glare, streaks and haze share the two existing draw calls.
   // Vary the silhouette with each event. Shorter pulses leave less bloom
   // in the centre of the screen during sustained fire.
-  function flare(event,p,axis){
+  function flare(event,p,axis,gun=null){
     if(event.confirmed)return;
     const k=event.gun,[,,,,width,reach,life,bits]=tracks[k];
     const dist=camera.position.distanceTo(p);
     const hue=event.electric?ice:k===3||k===9||k===5?orange:amber;
-    const size=width*(.87+.22*rand()),time=.042+size*.081;
-    const start=p.clone().addScaledVector(axis,size*.11);
-    light.spawn(start,hue,size*1.39,time,.91,2);
-    light.spawn(start,white,size*.55,time*.8,.91);
+    if(gun)rotation.setFromMatrix4(inverse.copy(gun.matrixWorld).invert());
+    const size=width*(.87+.22*rand())*(gun?.56:1),time=gun?.042:.042+size*.081;
+    const start=p.clone().addScaledVector(axis,gun?0:size*.11);
+    attach(light.spawn(start,hue,size*1.39,time,.91,2),gun);
+    attach(light.spawn(start,white,size*.55,time*.8,.91),gun);
     if(dist>42)return;
     const run=reach*(.78+.33*rand());
-    jet(start,axis,run,size*.35,hue,time,.88);
+    jet(start,axis,run,size*.35,hue,time,.88,gun);
     const right=new V(-axis.z,0,axis.x);
     if(right.lengthSq()<.0001)right.set(1,0,0);
     right.normalize();
@@ -156,7 +174,7 @@ export function launchEffects(scene,camera,tile,mobile=false){
       const a=twist+j*tau/spokes;
       const v=axis.clone().multiplyScalar(.45+.42*rand())
         .addScaledVector(right,.57*Math.cos(a)).addScaledVector(up,.57*Math.sin(a)).normalize();
-      jet(start,v,run*(.28+.47*rand()),size*.123,hue,time*(.67+.31*rand()),.88)
+      jet(start,v,run*(.28+.47*rand()),size*.123,hue,time*(.67+.31*rand()),.88,gun)
     }
     if(k===5||k===6)return;
     for(let i=0;i<count(bits);i++){
@@ -224,7 +242,7 @@ export function launchEffects(scene,camera,tile,mobile=false){
     }
     f.last.copy(next)
   }
-  function flight(s,pos){
+  function flight(s,pos,glow=1){
     const rocket=s.gun===5;
     let f=trails.get(s.id);
     if(!f){f={last:pos.clone(),step:0};trails.set(s.id,f)}
@@ -233,10 +251,10 @@ export function launchEffects(scene,camera,tile,mobile=false){
     sample(f,pos,rocket,s.electric);
     const d=new V(...s.v).normalize();
     const color=s.electric?ice:rocket?orange:amber;
-    const size=T.MathUtils.clamp(camera.position.distanceTo(pos)/15,.48,2.45);
+    const size=glow*T.MathUtils.clamp(camera.position.distanceTo(pos)/15,.48,2.45);
     light.spawn(pos,color,(rocket?1.42:.92)*size,.044,1);
     if(!rocket){
-      jet(pos,d,-.76,.096*size,s.electric?ice:white,.062,1);
+      jet(pos,d,-.76*glow,.096*size,s.electric?ice:white,.062,1);
       light.spawn(pos,s.electric?ice:amber,.36*size,.051,.75,2)
     }
     if(rocket){

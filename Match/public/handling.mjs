@@ -20,6 +20,17 @@ export function feel(gun){
 }
 export {reloadPose as reloadCycle} from './hit-rig.mjs';
 
+// Match FPortAim::StepView. Advance both stages of the original 144 Hz
+// response together so the lens sees the pose moving during a long frame.
+const hz=144,armBase=1-28/hz,lensBase=1-16/hz;
+export function aimView(pose,fov,target,zoom,speed,wide,dt){
+  if(dt<=0)return {pose,fov};
+  const arm=armBase**(hz*dt),lens=lensBase**(hz*dt);
+  const carry=(1-lensBase)*armBase*(lens-arm)/(lensBase-armBase);
+  const offset=pose-target,goal=(74+Math.min(8,Math.max(0,(speed-5)*2))-target*zoom)*wide;
+  return {pose:target+arm*offset,fov:fov+(goal-fov)*(1-lens)-wide*zoom*carry*offset}
+}
+
 // A trajectory hint uses the host integrator and the last replicated poses.
 // Never extrapolate an opponent's movement, snap the aim, or award a hit.
 export function arcGuide(canvas){

@@ -1,5 +1,5 @@
 import * as T from './lib/three.js';
-import {lengths,rear} from './objects.mjs';
+import {lengths,rear,breakerRim} from './objects.mjs';
 import {rng} from './city.mjs';
 import {launchEffects} from './launch-fx.mjs';
 import {blastEffects} from './blast.mjs';
@@ -24,6 +24,8 @@ export function actionEffects(scene,camera,mobile=false){
   const sparks=cloudMap(false),haze=cloudMap(true),lineGeo=new T.BoxGeometry(),core=new T.SphereGeometry(1,12,9);
   const glow=new T.PointLight(0xff9540,0,11),light=new T.PointLight(0xffbc69,0,16);scene.add(glow,light);
   const particles=[],flying=new Map();
+  let glowGun=null;
+  const near=new V();
   const streak=new T.MeshBasicMaterial({color:0xffdb94,transparent:true,opacity:.62,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false});
   // Reuse a fixed pool of electric arcs. No geometry allocation per hit.
   const bolts=Array.from({length:28},()=>{
@@ -60,10 +62,10 @@ export function actionEffects(scene,camera,mobile=false){
   const purple=new T.MeshBasicMaterial({color:0xd199ff,toneMapped:false});
   const amber=new T.MeshBasicMaterial({color:0xffb954,toneMapped:false});
   const fleck=new T.MeshStandardMaterial({color:0x3d3d43,metalness:.46});
-  function spawn(o,pos,vel,t,style){
+  function spawn(o,pos,vel,t,style,gun=null,end=null){
     if(particles.length>255){if(o.isSprite)o.material.dispose();return}
     o.position.copy(pos);scene.add(o);
-    particles.push({o,vel,t,age:0,style,size:o.scale.clone(),alpha:o.material.opacity})
+    particles.push({o,vel,t,age:0,style,size:o.scale.clone(),alpha:o.material.opacity,gun,end})
   }
   function pop(pos,color,size,t,vel=new V(),smoke=false,alpha=1){
     const sprite=new T.Sprite(new T.SpriteMaterial({map:smoke?haze:sparks,color,transparent:true,opacity:alpha,
@@ -78,11 +80,13 @@ export function actionEffects(scene,camera,mobile=false){
       spawn(bit,p,v,.13+Math.random()*.035*energy,'spark');bit.lookAt(p.clone().add(v))
     }
   }
-  function flash(e,held){
-    const from=held?held.localToWorld(new V(0,.004,rear[e.gun]-lengths[e.gun])):new V(...e.o).add(new V(0,-.13,0));
+  function flash(e,held,follow=false){
+    const gun=follow&&e.gun===3?held:null;
+    const from=held?held.localToWorld(gun?new V(...breakerRim):new V(0,.004,rear[e.gun]-lengths[e.gun])):new V(...e.o).add(new V(0,-.13,0));
     if(camera.position.distanceToSquared(from)>150*150)return;
     const axis=held?new V(0,0,-1).transformDirection(held.matrixWorld):
       e.velocity?new V(...e.velocity).normalize():e.ends?.length?new V(...e.ends[0]).sub(from).normalize():camera.getWorldDirection(new V());
+    if(!e.confirmed)glowGun=gun;
     if(e.gun===5||e.gun===6){
       launch.fire(e,from,axis);
       if(!e.confirmed){
@@ -93,13 +97,13 @@ export function actionEffects(scene,camera,mobile=false){
     }
     if(!e.confirmed){
       glow.position.copy(from);glow.color.set(e.electric?0x52d9ff:0xff9540);glow.intensity=e.delivery==='PROJECTILE'?12:4.1;
-      launch.flare(e,from,axis);
+      launch.flare(e,from,axis,gun);
     }
     for(let [i,end] of e.ends.entries()){
       const to=new V(...end),style=e.surfaces?.[i],len=from.distanceTo(to);
       const ray=new T.Mesh(lineGeo,e.electric?current:streak);
       if(e.electric&&i<3)arc(from,to,Math.min(.28,len*.013));
-      ray.scale.set(.006,.006,len);spawn(ray,from.clone().lerp(to,.5),new V(),.049,'trace');ray.lookAt(to);
+      ray.scale.set(.006,.006,len);spawn(ray,from.clone().lerp(to,.5),new V(),.049,'trace',gun,gun?to:null);ray.lookAt(to);
       if(style==='miss'||camera.position.distanceToSquared(to)>115*115)continue;
       const shield=style==='shield',metal=style==='vehicle';
       pop(to,e.electric?0x51eaff:shield?0x48deff:metal?0xff9d3b:0xffdfb5,shield?.84:.36,.12);
@@ -125,7 +129,7 @@ export function actionEffects(scene,camera,mobile=false){
   // Reuse the transient local light for the nearest burning shell between
   // explosions. Wreck timers are replicated, so late joiners also see it.
   let pulse=0,flashTime=0;
-  function update(shots,dt,vehicles=[]){
+  function update(shots,dt,vehicles=[],shooter=null){
     blasts.update(dt);
     for(const o of bolts)if(o.line.visible){
       o.line.material.opacity=Math.max(0,1-o.age/.135);
@@ -136,14 +140,18 @@ export function actionEffects(scene,camera,mobile=false){
       const {id,gun}=shot,target=new V(...shot.o);
       let f=flying.get(id);
       if(!f){
-        const mesh=new T.Mesh(core,shot.electric?ion:gun===6?amber:ordinary);mesh.scale.setScalar(.083);
+        const mesh=new T.Mesh(core,shot.electric?ion:gun===6?amber:ordinary);
         mesh.position.copy(target);scene.add(mesh);f={mesh,t:0,last:target.clone()};flying.set(id,f)
       }
       const pos=f.mesh.position;pos.lerp(target,1-Math.exp(-dt*49));
       if(shot.electric&&f.last.distanceToSquared(pos)>.27**2){
         arc(f.last,pos,.15);f.last.copy(pos)
       }
-      launch.flight(shot,pos)
+      // Project a small tracer while our own round is close to the lens.
+      const localComet=gun===6&&shooter!==null&&shot.owner===shooter;
+      const size=localComet?Math.min(1,camera.position.distanceTo(pos)/6.4):1;
+      f.mesh.scale.setScalar(.083*size);
+      launch.flight(shot,pos,size)
     }
     launch.update(dt);
     for(let i=particles.length-1;i>=0;i--){
@@ -154,12 +162,24 @@ export function actionEffects(scene,camera,mobile=false){
       if(o.isSprite){
         o.material.opacity=f.alpha*(1-phase)**1.35;
         o.scale.copy(f.size).multiplyScalar(style==='puff'?.7+phase*1.93:1+phase*.15);
-      }else if(style==='trace')o.scale.set(f.size.x*(1-phase),f.size.y*(1-phase),f.size.z);
+      }else if(style==='trace'){
+        if(f.gun){
+          if(!f.gun.visible||!f.gun.parent?.visible){scene.remove(o);particles.splice(i,1);continue}
+          near.fromArray(breakerRim).applyMatrix4(f.gun.matrixWorld);
+          f.size.z=near.distanceTo(f.end);
+          o.position.lerpVectors(near,f.end,.5);o.lookAt(f.end)
+        }
+        o.scale.set(f.size.x*(1-phase),f.size.y*(1-phase),f.size.z)
+      }
       else o.scale.copy(f.size).multiplyScalar(1-phase);
       o.position.addScaledVector(vel,Math.min(f.age,dt));f.age+=dt
     }
     pulse+=dt;flashTime-=dt;
     glow.intensity*=Math.exp(-dt*21);light.intensity*=Math.exp(-dt*8);
+    if(glowGun){
+      if(!glowGun.visible||!glowGun.parent?.visible||glow.intensity<.01){glowGun=null;glow.intensity=0}
+      else glow.position.fromArray(breakerRim).applyMatrix4(glowGun.matrixWorld)
+    }
     if(flashTime<=0){
       let best=56*56,source=null;
       for(const c of vehicles){
@@ -176,5 +196,8 @@ export function actionEffects(scene,camera,mobile=false){
       }
     }
   }
-  return {flash,boom,crash:blasts.crash,vehicle,update,electricBurst}
+  // Tracers only exist after the server returns an endpoint. Compile their
+  // transparent material on a temporary mesh while the level loads.
+  const preview=()=>new T.Mesh(lineGeo,streak);
+  return {flash,boom,crash:blasts.crash,vehicle,update,electricBurst,preview}
 }

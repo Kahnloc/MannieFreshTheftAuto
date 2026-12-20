@@ -11,10 +11,10 @@ import {gzip} from 'node:zlib';
 import {onlineAccess} from './invites.mjs';
 import ws from './vendor/ws/index.js';
 import {Match} from './game.mjs';
-import {clamp} from './public/city.mjs';
+import {clamp,fleet} from './public/city.mjs';
 import {K} from './public/sim.mjs';
 const root=fileURLToPath(new URL('public/',import.meta.url));
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.jpg':'image/jpeg','.hdr':'image/vnd.radiance','.txt':'text/plain','.ttf':'font/ttf','.svg':'image/svg+xml'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.bin':'application/octet-stream','.jpg':'image/jpeg','.hdr':'image/vnd.radiance','.txt':'text/plain','.ttf':'font/ttf','.svg':'image/svg+xml'};
 const defaultBots=6;
 const compress=promisify(gzip);
 // Keep action edges in order. When multiple frames arrive together, don't
@@ -37,16 +37,49 @@ function remotePose(p){
     duck,floor,slide,gait,stance,air,landing,climb,load,loadSpan,shell,shellSpan,
     preparing,tersla,slow,slowPct,rideYaw,lean,tumble:p.tumble}
 }
+// Clients that opt in already have the complete fleet on join. Between
+// refreshes transmit just the pose of intact automated through traffic.
+// Keep ordinary full records on takeover, damage, reset and close approach.
+export function trafficSnapshot(game,viewer,recover=false,smooth=true){
+  const frame=smooth?browserSnapshot(game,viewer,recover):game.snapshot(recover,viewer);
+  if(recover||!viewer)return frame;
+  const slice=Math.floor(game.tick/3)%100;
+  if(!smooth)refreshFleet(game,frame,slice);
+  const flow=frame.flow=[];
+  const distance2=c=>(viewer.x-c.x)**2+(viewer.z-c.z)**2;
+  const compact=c=>c.auto&&!c.driver&&!c.down&&!c.burn&&!c.crash&&!c.skid&&
+    c.hp===fleet[c.t][8]&&!game.restored.has(c.id)&&c.id%100!==slice;
+  const append=c=>flow.push(c.id,Math.round(c.x*100),Math.round(c.z*100),
+    Math.round(c.a*10000),Math.round(c.s*100),Math.round(c.braking*1000),Math.round(c.lean*1000));
+  frame.cars=frame.cars.filter(c=>{
+    if(!compact(c)||distance2(c)<55**2)return true;
+    append(c);
+    return false
+  });
+  // Beyond the interaction radius the normal snapshot deliberately omits
+  // traffic. Keep an overlap around the final visible LOD on each client.
+  for(const id of game.changed){
+    const c=game.cars[id];
+    if(!c?.auto||c.down||game.restored.has(id)||id%100===slice)continue;
+    const d=distance2(c);
+    if(d<250**2||d>=590**2)continue;
+    if(compact(c))append(c);else frame.cars.push(c)
+  }
+  return frame
+}
+function refreshFleet(game,frame,slice){
+  for(let i=slice;i<game.cars.length;i+=100){
+    const c=game.cars[i];
+    if(!frame.cars.includes(c))frame.cars.push(c)
+  }
+}
 export function browserSnapshot(game,viewer,recover=false){
   const frame=game.snapshot(recover,viewer);
   frame.people=frame.people.map(p=>p===viewer?p:remotePose(p));
   if(!recover){
     // The old five-second refresh serialized all 335 vehicles at once.
     // Refresh one hundredth per packet, in addition to ordinary deltas.
-    for(let i=Math.floor(game.tick/3)%100;i<game.cars.length;i+=100){
-      const c=game.cars[i];
-      if(!frame.cars.includes(c))frame.cars.push(c)
-    }
+    refreshFleet(game,frame,Math.floor(game.tick/3)%100)
   }
   return frame
 }
@@ -87,8 +120,11 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
     perMessageDeflate:online?{threshold:1024,zlibDeflateOptions:{level:2},clientNoContextTakeover:true}:false});
   sockets.on('connection',(sock,req)=>{
     sock.on('error',()=>sock.terminate());
-    let origin=req.headers.origin;
-    if((!online&&origin&&/^https?:/i.test(origin)&&origin!=='http://'+req.headers.host)||sockets.clients.size>24){sock.close(1008,'Check address or capacity');return}
+    const {origin,host}=req.headers;
+    // UE 5.6 libwebsockets uses the address alone as Origin. Only the
+    // native transport can send this extra header on the WebSocket upgrade.
+    const native=req.headers['x-port-sol-client']==='Unreal5'&&host&&origin==='http://'+host.replace(/:\d+$/,'');
+    if((!online&&origin&&/^https?:/i.test(origin)&&origin!=='http://'+host&&!native)||sockets.clients.size>24){sock.close(1008,'Check address or capacity');return}
     let state={id:0,q:[],last:performance.now(),seq:0,held:null},rate=0;
     const timeout=setTimeout(()=>{if(!state.id)sock.close(1008,'Join timed out')},8000);
     sock.on('close',()=>{
@@ -102,6 +138,7 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
         if(msg?.type!=='join'||msg.room!==room||msg.version!==1||clients.size>=16)return sock.close(1008,'Check room code, client version or capacity');
         let name=String(msg.name||'').replace(/[^A-Za-z0-9 _.-]/g,'').trim().slice(0,15)||'Runner';
         state.smooth=msg.sync===2;
+        state.flow=msg.flow===1;
         state.id=game.add(name,false,msg.tool,msg.lookId).id;clients.set(sock,state);
         if(clients.size===1)for(let i=0;i<bots;i++)game.add(['Nova','Jett','Milo','Zia','Rush','Alba','Len','Iris'][i]+' [AI]',true);
         sock.send(JSON.stringify({type:'hello',id:state.id,steering:true,invite:online?access.link:req.socket.remoteAddress==='127.0.0.1'?invite:'',bots}));
@@ -137,7 +174,8 @@ export async function host({port=7777,bind='127.0.0.1',bots=defaultBots,online=f
         for(let [s,c] of clients)if(s.readyState===1){
           if(s.bufferedAmount>=200000){c.recover=true;continue}
           const viewer=game.people.get(c.id);
-          const state=c.smooth?browserSnapshot(game,viewer,c.recover):game.snapshot(game.tick%300===0||c.recover,viewer);
+          const state=c.flow?trafficSnapshot(game,viewer,c.recover,c.smooth):
+            c.smooth?browserSnapshot(game,viewer,c.recover):game.snapshot(game.tick%300===0||c.recover,viewer);
           c.recover=false;
           s.send(JSON.stringify(state,(_,v)=>typeof v==='number'?Math.round(v*100000)/100000:v))
         }
